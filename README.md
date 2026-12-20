@@ -235,4 +235,4 @@ Para baixar uma cópia dos seus dados da nuvem: `.venv\Scripts\python.exe deploy
 
 ## Licença
 
-A definir.
+MIT: pode usar, copiar e modificar à vontade, mantendo o aviso de autoria. Veja o arquivo [LICENSE](LICENSE).
