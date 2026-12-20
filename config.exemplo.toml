@@ -1,0 +1,168 @@
+# Configuração das suas finanças: COPIE este arquivo para `config.toml` e troque os valores pelos seus.
+# O `config.toml` fica fora do git (tem seus dados). Depois de editar, rode o deploy de novo.
+# Todos os valores abaixo são de exemplo. Valores em R$, com ponto como separador decimal (1500.50).
+# Seções marcadas como OPCIONAL podem ser apagadas inteiras.
+
+dia_pagamento = 5         # dia em que o salário cai. Se cair no fim de semana, o bot considera a sexta anterior
+renda = 4500.00           # salário líquido esperado por mês. Se a Pluggy estiver ligada, o bot lê o depósito real e se ajusta
+poupanca = 0.00           # quanto separar por ciclo antes de calcular o valor do dia (comece em zero)
+
+# Vale-refeição (VR) e vale-alimentação (VA) que caem todo mês no dia do pagamento.
+# Ficam em carteiras separadas e não entram no valor do dia. Use 0 se não tiver.
+vr = 800.00
+va = 600.00
+# Créditos de VR/VA que caíram ANTES do dia do pagamento (algumas empresas adiantam no fim do ano).
+# Datas no formato AAAA-MM-DD. Deixe a lista vazia se nunca aconteceu.
+creditos_adiantados = []
+
+# Gastos fixos do mês: saem antes de dividir o dinheiro pelos dias. Os nomes são livres.
+[fixos]
+aluguel = 1200.00
+luz = 90.00
+internet = 100.00
+celular = 50.00
+streamings = 40.00
+
+# OPCIONAL. Fixo que mudou de valor: ciclos que começam antes de `desde` seguem com o valor `antes`
+# (sem isso o resultado dos ciclos antigos mudaria).
+# [[fixos_mudancas]]
+# nome = "streamings"
+# antes = 55.00
+# desde = 2027-01-05
+
+# Peso de cada dia da semana na divisão do dinheiro: o fim de semana pesa mais porque é quando se gasta mais.
+# Tudo 1.0 = todos os dias valem igual.
+[pesos]
+seg = 1.0
+ter = 1.0
+qua = 1.0
+qui = 1.0
+sex = 1.5
+sab = 2.0
+dom = 1.5
+# Faixas de datas divididas por igual (ex.: férias). Formato: [["AAAA-MM-DD", "AAAA-MM-DD"]]
+iguais = []
+
+# Fundo para emergências (multa, conserto, taxa): separado antes do valor do dia até chegar na meta.
+# Gastos da categoria Imprevisto saem daqui.
+[imprevistos]
+por_ciclo = 100.00
+meta = 1000.00
+desde = 2027-01-05        # coloque o início do seu primeiro ciclo com o bot
+
+# Sobra da semana (seg–dom): `percentual` segue para a semana seguinte; o resto fica "a alocar".
+# 1.0 = tudo segue. Estouro segue inteiro.
+[carrego]
+percentual = 0.5
+
+# Ciclo que fecha no negativo é devolvido em N partes nos N ciclos seguintes.
+[arrocho]
+ciclos = 3
+
+# Avisa quando o gasto do ciclo passa do previsto até hoje mais esta folga (0.15 = 15%).
+[alerta]
+folga = 0.15
+
+# Pista de segurança: quantos meses você aguenta sem salário (/pista).
+[seguranca]
+reserva = 5000.00           # quanto você tem guardado hoje (o bot atualiza com /reserva)
+custo_mensal = 3500.00      # quanto custa um mês da sua vida (fixos + comida + transporte + lazer)
+fgts = 0.00                 # saldo do FGTS (0 se não tiver)
+fgts_data = 2027-01-01      # quando você conferiu o FGTS (o bot lembra de novo depois de 6 meses)
+multa_fgts = 0.40
+seguro_parcela = 2000.00    # valor de uma parcela do seguro-desemprego (confira o teto do ano)
+seguro_parcelas = [3, 5]    # quantas parcelas (mínimo e máximo)
+metas_meses = [6, 12]       # metas da reserva, em meses de custo
+
+# OPCIONAL. Compara o gasto de algumas categorias com um sonho ("isso foi 2% da viagem").
+[espelho]
+ligado = false
+categorias = ["Rolê"]
+sonho = "viagem"
+valor = 10000.00
+
+# OPCIONAL. Lembrete 2 meses antes da PLR/bônus, com uma divisão sugerida.
+[plr]
+meses = [3]                 # mês em que a PLR cai (1 a 12)
+valor_estimado = 5000.00
+# Divisão sugerida antes de a reserva bater a 1ª meta de [seguranca] e depois. Nomes livres; somam 1.0.
+divisao_seguranca = { "Reserva" = 0.7, "Sonho" = 0.2, "Livre, sem culpa" = 0.1 }
+divisao_construcao = { "Meta grande" = 0.5, "Sonho" = 0.2, "Experiências" = 0.15, "Reserva" = 0.15 }
+
+# OPCIONAL. Meta de comprar um imóvel (/ape e /entrada). Apague a seção se não quiser.
+[apartamento]
+local = ""                  # só aparece no texto, ex.: "zona norte"
+preco_min = 250000
+preco_max = 300000
+entrada_min = 50000         # entrada para o imóvel mais barato (20% é o comum)
+entrada_max = 60000
+custos_pct = 0.05           # ITBI + cartório (não entra no financiamento)
+parcela_max = 1800
+nascimento = 1998-01-01     # só para dizer "quando dá" em idade
+salario_bruto = 6000.00     # base do FGTS (8% ao mês) e da faixa do Minha Casa Minha Vida
+reserva_minima = 0.00       # parte da reserva que NÃO pode virar entrada
+poupanca_mensal = 300.00    # hipótese de quanto você guarda por mês para isso
+extras_anuais = 8000.00     # PLR + 13º por ano (hipótese)
+extras_pct_ape = 0.65       # fatia dos extras que vai para a entrada; o resto é para viver
+nota_extras = ""            # frase opcional no fim do /ape, ex.: "freelas ficam fora da conta"
+
+# OPCIONAL (só com a Pluggy). Trechos da descrição no extrato que o bot não deve perguntar
+# (coisas que já estão em [fixos]). Tudo em minúsculas.
+[conciliacao]
+ignorar = ["aluguel", "operadora de celular"]
+# Assinaturas no cartão: já estão em [fixos]; o /real compara com a cota e pergunta se você usou.
+assinaturas = ["netflix", "spotify"]
+assinaturas_nomes = ["Netflix", "Spotify"]
+assinaturas_fixo = "streamings"   # o item de [fixos] que é a cota dessas assinaturas
+# Dias em que o banco não lança nada (ex.: você mandou os gastos à mão). Formato: [["AAAA-MM-DD", "AAAA-MM-DD"]]
+pausa = []
+
+# OPCIONAL (só com a Pluggy). Data em que vence a autorização do MeuPluggy: o bot avisa 30 e 7 dias antes.
+# [pluggy]
+# vence = 2028-01-01
+
+# OPCIONAL (só com a Pluggy). Cartão de milhas: /milhas lê a fatura e mostra quanto falta para a isenção.
+# [milhas]
+# programa = "Smiles"       # nome que aparece nas mensagens
+# cartao = "smiles"         # trecho do nome do cartão na Pluggy
+# isencao = 2000            # fatura a partir disso fica sem mensalidade (0 se não tiver)
+# mensalidade = 30.00
+# milhas_por_real = 1.0
+# milheiro = [15, 30]       # R$ por mil milhas: vender × resgatar bem
+# revisao_semestral = true  # lembra em junho e dezembro de comparar com outros cartões
+
+# OPCIONAL. Palavras que levam a uma categoria (além das de fábrica). Vêm antes das de fábrica.
+# Uma categoria nova aparece no /corrigir e nas estatísticas.
+# [categorias]
+# Hobby = ["vinil", "violao", "tinta"]
+# Pets = ["petshop", "racao", "veterinario"]
+
+# OPCIONAL. Lembretes de data única: o bot manda o texto no dia, na hora indicada.
+# [[lembretes]]
+# data = 2027-06-01
+# hora = 10
+# texto = "A promoção da academia acaba este mês: renovar ou cancelar?"
+
+# OPCIONAL. Férias: aparecem no /hoje e no bom dia (contagem e o dinheiro do recibo).
+# [ferias]
+# inicio = 2027-07-10
+# fim = 2027-07-24
+# recibo = 0.00             # o que caiu antes de sair (0 = ainda não caiu)
+# adiantado = 0.00          # parte do recibo que vai faltar no salário seguinte
+
+# OPCIONAL. Parcelas do cartão já assumidas antes de começar a usar o bot.
+# valor = cada parcela · restantes = quantas faltam, contando a do ciclo de `desde`
+# desde = uma data dentro do ciclo da primeira parcela que falta
+# [[parcelas]]
+# descricao = "celular novo"
+# valor = 150.00
+# restantes = 6
+# desde = 2027-01-05
+# cartao = "nubank"
+
+# OPCIONAL. Gestão de investimentos (/carteira): a "Fase 2" abre quando a reserva passa de
+# meses_gatilho × custo_mensal_gatilho. perda_maxima = pior caso aceito na parte de risco.
+# [satelite]
+# custo_mensal_gatilho = 3500.00
+# meses_gatilho = 6
+# perda_maxima = 0.25

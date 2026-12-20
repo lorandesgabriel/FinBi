@@ -1,0 +1,16 @@
+# Seus dados e segredos: nunca vão para o git
+.env
+.env.*
+!.env.example
+config.toml
+CRON_URL.txt
+*.db
+*.db-journal
+backups/
+balancos/
+snapshot/
+
+# Python
+.venv/
+__pycache__/
+*.pyc

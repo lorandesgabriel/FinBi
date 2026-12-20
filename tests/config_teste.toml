@@ -1,0 +1,108 @@
+# Config FICTÍCIO usado só pelos testes (não é de ninguém). Mudou um número aqui? Ajuste os testes que dependem dele.
+
+dia_pagamento = 27
+renda = 5000.00
+renda_antes = 4800.00
+renda_desde = 2026-10-27
+poupanca = 0.00
+vr = 1000.00
+va = 800.00
+creditos_adiantados = [2026-12-18]
+
+[fixos]
+aluguel = 1300.00
+academia = 120.00
+luz = 100.00
+internet = 100.00
+streamings = 50.00
+celular = 60.00
+
+[[fixos_mudancas]]
+nome = "streamings"
+antes = 70.00
+desde = 2026-12-24
+
+[imprevistos]
+por_ciclo = 150.00
+meta = 1500.00
+desde = 2026-10-27
+
+[carrego]
+percentual = 0.5
+
+[arrocho]
+ciclos = 3
+
+[alerta]
+folga = 0.15
+
+[seguranca]
+reserva = 20000.00
+custo_mensal = 4000.00
+fgts = 10000.00
+fgts_data = 2026-10-15
+multa_fgts = 0.40
+seguro_parcela = 2400.00
+seguro_parcelas = [3, 5]
+metas_meses = [9, 12]
+
+[espelho]
+ligado = true
+categorias = ["Rolê", "Delivery"]
+sonho = "carro"
+valor = 20000.00
+
+[plr]
+meses = [4, 9]
+valor_estimado = 8000.00
+
+[apartamento]
+local = "perto do trabalho"
+preco_min = 220000
+preco_max = 270000
+entrada_min = 44000
+entrada_max = 54000
+custos_pct = 0.05
+parcela_max = 2000
+nascimento = 2000-01-15
+salario_bruto = 7000.00
+reserva_minima = 0.00
+poupanca_mensal = 0.00
+extras_anuais = 15000.00
+extras_pct_ape = 0.65
+
+[conciliacao]
+ignorar = ["academia teste", "servico digital"]
+assinaturas = ["netflix", "spotify"]
+assinaturas_nomes = ["Netflix", "Spotify"]
+pausa = [["2026-11-15", "2026-11-16"]]
+
+[milhas]
+programa = "LATAM Pass"
+cartao = "latam"
+isencao = 2000
+mensalidade = 47.50
+milhas_por_real = 0.30
+milheiro = [20, 35]
+
+[pesos]
+seg = 1.0
+ter = 1.0
+qua = 1.0
+qui = 1.0
+sex = 1.5
+sab = 2.0
+dom = 1.5
+iguais = []
+
+[[parcelas]]
+descricao = "cartão A"
+valor = 300.00
+restantes = 3
+desde = 2026-12-01
+cartao = "itau"
+
+[satelite]
+custo_mensal_gatilho = 4200.00
+meses_gatilho = 6
+perda_maxima = 0.25

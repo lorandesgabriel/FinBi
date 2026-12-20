@@ -1,0 +1,4 @@
+python-telegram-bot[job-queue]>=21.6,<23
+tzdata
+flask>=3,<4
+requests>=2.32,<3
