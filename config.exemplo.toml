@@ -1,7 +1,7 @@
 # Configuração das suas finanças: COPIE este arquivo para `config.toml` e troque os valores pelos seus.
 # O `config.toml` fica fora do git (tem seus dados). Depois de editar, rode o deploy de novo.
 # Todos os valores abaixo são de exemplo. Valores em R$, com ponto como separador decimal (1500.50).
-# Seções marcadas como OPCIONAL podem ser apagadas inteiras.
+# Seções marcadas como OPCIONAL estão desligadas ou podem ser apagadas. Para ligar uma, tire o "# " do começo das linhas dela.
 
 dia_pagamento = 5         # dia em que o salário cai. Se cair no fim de semana, o bot considera a sexta anterior
 renda = 4500.00           # salário líquido esperado por mês. Se a Pluggy estiver ligada, o bot lê o depósito real e se ajusta
@@ -82,29 +82,29 @@ sonho = "viagem"
 valor = 10000.00
 
 # OPCIONAL. Lembrete 2 meses antes da PLR/bônus, com uma divisão sugerida.
-[plr]
-meses = [3]                 # mês em que a PLR cai (1 a 12)
-valor_estimado = 5000.00
-# Divisão sugerida antes de a reserva bater a 1ª meta de [seguranca] e depois. Nomes livres; somam 1.0.
-divisao_seguranca = { "Reserva" = 0.7, "Sonho" = 0.2, "Livre, sem culpa" = 0.1 }
-divisao_construcao = { "Meta grande" = 0.5, "Sonho" = 0.2, "Experiências" = 0.15, "Reserva" = 0.15 }
+# [plr]
+# meses = [3]                 # mês em que a PLR cai (1 a 12)
+# valor_estimado = 5000.00
+# # Divisão sugerida antes de a reserva bater a 1ª meta de [seguranca] e depois. Nomes livres; somam 1.0.
+# divisao_seguranca = { "Reserva" = 0.7, "Sonho" = 0.2, "Livre, sem culpa" = 0.1 }
+# divisao_construcao = { "Meta grande" = 0.5, "Sonho" = 0.2, "Experiências" = 0.15, "Reserva" = 0.15 }
 
-# OPCIONAL. Meta de comprar um imóvel (/ape e /entrada). Apague a seção se não quiser.
-[apartamento]
-local = ""                  # só aparece no texto, ex.: "zona norte"
-preco_min = 250000
-preco_max = 300000
-entrada_min = 50000         # entrada para o imóvel mais barato (20% é o comum)
-entrada_max = 60000
-custos_pct = 0.05           # ITBI + cartório (não entra no financiamento)
-parcela_max = 1800
-nascimento = 1998-01-01     # só para dizer "quando dá" em idade
-salario_bruto = 6000.00     # base do FGTS (8% ao mês) e da faixa do Minha Casa Minha Vida
-reserva_minima = 0.00       # parte da reserva que NÃO pode virar entrada
-poupanca_mensal = 300.00    # hipótese de quanto você guarda por mês para isso
-extras_anuais = 8000.00     # PLR + 13º por ano (hipótese)
-extras_pct_ape = 0.65       # fatia dos extras que vai para a entrada; o resto é para viver
-nota_extras = ""            # frase opcional no fim do /ape, ex.: "freelas ficam fora da conta"
+# OPCIONAL. Meta de comprar um imóvel (/ape e /entrada).
+# [apartamento]
+# local = ""                  # só aparece no texto, ex.: "zona norte"
+# preco_min = 250000
+# preco_max = 300000
+# entrada_min = 50000         # entrada para o imóvel mais barato (20% é o comum)
+# entrada_max = 60000
+# custos_pct = 0.05           # ITBI + cartório (não entra no financiamento)
+# parcela_max = 1800
+# nascimento = 1998-01-01     # só para dizer "quando dá" em idade
+# salario_bruto = 6000.00     # base do FGTS (8% ao mês) e da faixa do Minha Casa Minha Vida
+# reserva_minima = 0.00       # parte da reserva que NÃO pode virar entrada
+# poupanca_mensal = 300.00    # hipótese de quanto você guarda por mês para isso
+# extras_anuais = 8000.00     # PLR + 13º por ano (hipótese)
+# extras_pct_ape = 0.65       # fatia dos extras que vai para a entrada; o resto é para viver
+# nota_extras = ""            # frase opcional no fim do /ape, ex.: "freelas ficam fora da conta"
 
 # OPCIONAL (só com a Pluggy). Trechos da descrição no extrato que o bot não deve perguntar
 # (coisas que já estão em [fixos]). Tudo em minúsculas.

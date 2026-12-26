@@ -21,11 +21,12 @@ Para registrar um gasto, você só manda uma mensagem: `35 bar`, `uber 22,50`, `
 - **Fundo de imprevistos**: multa, conserto e afins (`multa 130`) saem de um fundo, não do seu dia.
 - **Quem te deve** (`150 bar -50 ana`, `/receber`, `/quitar`).
 - **Pista de segurança** (`/pista`): quantos meses você aguenta sem salário.
-- **Meta de imóvel** (opcional, `/ape`, `/entrada`): quando dá para pagar a entrada, inclusive pelo Minha Casa Minha Vida.
+- **Meta de imóvel** (opcional, `/ape`, `/entrada`; ligue a seção `[apartamento]` do `config.toml`): quando dá para pagar a entrada, inclusive pelo Minha Casa Minha Vida.
 - **Leitura do banco** (opcional, com a Pluggy): o bot lê o extrato, lança o que você esqueceu e acha o salário quando cai.
 - **Apple Pay** (opcional, iPhone): compras por aproximação são lançadas sozinhas.
 
-Mande `/ajuda` para ver todos os comandos.
+Dá para escrever do seu jeito: `gastei 40 no mercado`, `12/01 30 farmácia`, `quanto posso gastar hoje?`.
+Mande `/ajuda` para ver tudo.
 
 ## Quanto custa
 
@@ -37,110 +38,94 @@ com um clique uma vez por mês** (o bot te avisa antes).
 
 ## Como instalar
 
-Você vai precisar de um computador com **Python 3.11 ou mais novo** e uns 40 minutos. Não precisa saber
-programar: é seguir os passos. Os comandos abaixo são para o **PowerShell** do Windows; no Mac/Linux,
-troque `.venv\Scripts\python.exe` por `.venv/bin/python`.
+Leva uns 30 minutos e não precisa saber programar. Pelo caminho, você cria duas contas grátis:
+**PythonAnywhere**, onde o bot mora, e **cron-job.org**, que o acorda.
 
-### 0. Baixar o projeto
+### 1. Baixar
 
-1. Baixe o projeto do GitHub (botão verde **Code → Download ZIP**) e descompacte numa pasta, por exemplo `C:\projetos\FinBi`.
-2. Abra o PowerShell nessa pasta e rode:
+1. Instale o [Python](https://www.python.org/downloads/) (3.11 ou mais novo). Na primeira tela, marque
+   **Add python.exe to PATH**.
+2. Aqui no GitHub: botão verde **Code → Download ZIP**.
+3. Clique com o botão direito no ZIP → **Extrair tudo**. Não abra os arquivos de dentro do ZIP.
 
-```powershell
-python -m venv .venv
+### 2. Rodar o instalador
+
+**Windows:** dois cliques em **`instalar.bat`**. Se o Windows avisar que não conhece o arquivo, clique em
+**Mais informações → Executar assim mesmo**.
+
+**Mac/Linux:** abra o Terminal na pasta e rode:
+
+```
+python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt && .venv/bin/python instalar.py
 ```
 
-```powershell
-.venv\Scripts\python.exe -m pip install -r requirements.txt
-```
+Ele explica cada passo, confere se deu certo e coloca o bot no ar:
 
-3. Copie os dois arquivos de exemplo:
+1. **Telegram:** você cria o bot com o @BotFather e cola o token.
+2. **PythonAnywhere:** você cria a conta e cola o usuário e o API token.
+3. **Seus números:** salário, dia do pagamento, contas fixas e vales.
 
-```powershell
-Copy-Item .env.example .env
-```
+Errou ou fechou a janela? Abra de novo: ele continua de onde parou. As senhas ficam só no arquivo `.env`, no seu computador.
 
-```powershell
-Copy-Item config.exemplo.toml config.toml
-```
+### 3. Ligar as mensagens automáticas
 
-O `.env` guarda as senhas e o `config.toml` guarda os seus números. **Os dois ficam só no seu computador**
-(o `.gitignore` já impede que eles vão para o GitHub). Nunca mande esses arquivos para ninguém.
-
-### 1. Criar o bot no Telegram
-
-1. No Telegram, abra uma conversa com **@BotFather** e mande `/newbot`.
-2. Escolha um nome (ex.: "Minhas Finanças") e um usuário terminado em `bot` (ex.: `minhasfinancas_ana_bot`).
-3. O BotFather responde com um **token** (algo como `123456:ABC...`). Abra o `.env` no Bloco de Notas e cole
-   depois de `TELEGRAM_TOKEN=`.
-4. Deixe `CHAT_ID=` vazio por enquanto: o bot vai te dizer o número no passo 4.
-
-### 2. Criar a conta no PythonAnywhere (onde o bot fica ligado)
-
-1. Crie uma conta grátis em [pythonanywhere.com](https://www.pythonanywhere.com) (plano **Beginner**).
-   O seu usuário vira o endereço do bot: `https://SEU_USUARIO.pythonanywhere.com`.
-2. Lá dentro, vá em **Account → API Token** e clique em **Create a new API token**.
-3. No `.env`, preencha `PA_USERNAME=` com o seu usuário e `PA_API_TOKEN=` com o token.
-   (Se a sua conta for da Europa, `eu.pythonanywhere.com`, tire o `#` da linha `PA_HOST`.)
-
-### 3. Preencher o `config.toml`
-
-Abra o `config.toml` e troque os valores de exemplo pelos seus. Cada linha tem um comentário explicando.
-O mínimo:
-
-- `dia_pagamento` e `renda` (o salário líquido que cai na conta);
-- `[fixos]`: suas contas do mês (os nomes são livres);
-- `vr` e `va` (use 0 se não tiver);
-- `[seguranca]`: quanto você tem guardado e quanto custa um mês da sua vida.
-
-As seções marcadas como **OPCIONAL** podem ser apagadas. Os **pesos** (`[pesos]`) dizem quanto cada dia
-da semana vale: o padrão dá mais dinheiro para sexta, sábado e domingo. Se preferir todos iguais, ponha 1.0
-em todos.
-
-Antes de subir, confira se está tudo certo rodando os testes (devem terminar com `OK`):
-
-```powershell
-.venv\Scripts\python.exe -m unittest discover -s tests -t .
-```
-
-### 4. Subir o bot (deploy)
-
-```powershell
-$env:PYTHONUTF8=1; .venv\Scripts\python.exe deploy_pa.py
-```
-
-O programa envia o código, cria o site no PythonAnywhere, liga o Telegram ao site (webhook) e grava
-um arquivo `CRON_URL.txt` com um endereço secreto (é usado no passo 5).
-
-Agora mande qualquer mensagem para o seu bot no Telegram. Como o `CHAT_ID` ainda está vazio, ele responde
-**"Seu CHAT_ID é 123456789"**. Copie esse número para o `.env` (`CHAT_ID=123456789`) e rode o deploy de novo.
-A partir daí o bot só responde a você.
-
-Se o seu mês já começou, conte ao bot onde você está:
-`/inicio restante 1200` (tenho R$ 1.200 livres até o próximo salário) ou `/inicio gastei 2100`.
-
-### 5. Ligar as mensagens automáticas (cron-job.org)
-
-O PythonAnywhere grátis não agenda tarefas sozinho, então um serviço de fora "cutuca" o bot a cada 15 minutos.
+O bot já responde, mas o plano grátis não manda mensagem sozinho (o bom dia das 8h, por exemplo). Quem faz isso é o cron-job.org:
 
 1. Crie uma conta grátis em [cron-job.org](https://cron-job.org).
-2. **Create cronjob** → em URL, cole o endereço que está no `CRON_URL.txt`.
-3. Em **Execution schedule**, escolha **Every 15 minutes**. Salve.
+2. **Create cronjob** → em URL, cole o endereço que está no arquivo `CRON_URL.txt` (o instalador criou na pasta).
+3. Em **Execution schedule**, escolha **Every 15 minutes** e salve.
 
-Pronto: o bom dia das 8h, o resumo de domingo às 21h e os outros avisos passam a chegar.
-O `CRON_URL.txt` é secreto (quem tiver o endereço consegue disparar o bot): não compartilhe.
+O `CRON_URL.txt` é secreto: não mande para ninguém.
 
-### 6. Renovar todo mês (importante)
+### 4. Primeiras mensagens
 
-No plano grátis, o site do PythonAnywhere **desliga depois de um mês** se ninguém renovar. O bot avisa
-7, 3 e 1 dia antes. Para renovar:
+No Telegram, mande `/inicio 1200`, trocando 1200 pelo que você tem livre até o próximo salário (já separando as contas que
+faltam pagar). Depois é só:
 
-1. Entre no PythonAnywhere → aba **Web**.
-2. Clique em **Run until 1 month from today**.
-3. Rode o deploy de novo (passo 4) para o bot saber a nova data.
+- `35 bar` para anotar um gasto;
+- `hoje` para saber quanto dá para gastar;
+- `desfazer` se errou.
 
-Se esquecer e o site vencer, o bot para e o cron-job.org pode desativar a tarefa depois de várias falhas.
-Depois de renovar, entre no cron-job.org e confira se a tarefa está ativa.
+### 5. Renovar todo mês (importante)
+
+No plano grátis, o site do PythonAnywhere **desliga depois de um mês** se ninguém renovar. O bot avisa antes. Para renovar:
+
+1. Entre no PythonAnywhere → aba **Web** → **Run until 1 month from today**.
+2. Rode o deploy de novo (veja abaixo), para o bot saber a nova data.
+
+Se esquecer e o site vencer, renove do mesmo jeito e confira no cron-job.org se a tarefa continua ativa.
+
+### Mudar alguma coisa depois
+
+Salário novo, conta nova? Abra o `config.toml` no Bloco de Notas, mude o valor e salve. Depois, na pasta do bot, clique com
+o botão direito → **Abrir no Terminal** e rode:
+
+```powershell
+.venv\Scripts\python.exe deploy_pa.py
+```
+
+Ele confere os arquivos antes e, se houver erro, diz a linha e não envia nada. Para só conferir, use `verificar.py` no lugar
+de `deploy_pa.py`. No Mac/Linux, troque `.venv\Scripts\python.exe` por `.venv/bin/python`.
+
+## Instalar com ajuda de uma IA
+
+Travou, ou prefere companhia? Se a sua IA abre pastas do computador (Claude Code, Cursor, Codex), abra a pasta do bot nela. Se for só
+um chat, anexe os arquivos `README.md` e `AGENTS.md`. Aí cole:
+
+> Quero instalar o FinBi, um bot de finanças no Telegram. Leia o AGENTS.md e o README.md e me guie um passo de cada vez, em
+> linguagem simples, esperando eu confirmar. Não sei programar. Não me peça senhas nem tokens: eu colo direto no instalador.
+
+⚠️ **Nunca cole na conversa** o seu `.env`, o `CRON_URL.txt` nem um token, mesmo que a IA peça.
+
+## Se algo der errado
+
+| O que acontece | O que fazer |
+|---|---|
+| O bot não responde | Rode o `verificar.py`. Se estiver tudo certo, veja se o site venceu (passo 5) |
+| Ele responde "Seu CHAT_ID é…" | Coloque o número em `CHAT_ID=` no arquivo `.env` e rode o deploy de novo |
+| O bom dia não chega | Confira no cron-job.org se a tarefa está ativa e a cada 15 minutos |
+| Mudei o `config.toml` e nada mudou | Falta rodar o deploy |
+| O valor do dia parece errado | Mande `/inicio` com o que você tem livre hoje |
 
 ---
 
@@ -160,6 +145,8 @@ do cartão.
    conta do passo 1. Cada banco conectado vira um **Item ID**: copie e cole em `PLUGGY_ITEM_IDS`
    (separados por vírgula). O id que aparece no endereço do meu.pluggy.ai **não** serve.
 4. Rode o deploy de novo e mande `/conciliar`.
+
+   (No `.env`, tire o `# ` do começo das três linhas `PLUGGY_`, se houver.)
 
 Dicas: o MeuPluggy atualiza sozinho, com até um dia de atraso (não dá para forçar). Coisas que já estão em
 `[fixos]` (aluguel, academia) vão na lista `[conciliacao].ignorar` do `config.toml`. A autorização do banco
@@ -195,7 +182,7 @@ depois que o webhook está ligado, abrir o `bot.py` tira o bot da nuvem do ar.
 `nuvem.py` manda comandos para o seu bot na nuvem e mostra a resposta, sem abrir o Telegram:
 
 ```powershell
-$env:PYTHONUTF8=1; .venv\Scripts\python.exe nuvem.py "/hoje"
+.venv\Scripts\python.exe nuvem.py "/hoje"
 ```
 
 Para baixar uma cópia dos seus dados da nuvem: `.venv\Scripts\python.exe deploy_pa.py --baixar-banco`.
@@ -216,6 +203,9 @@ Para baixar uma cópia dos seus dados da nuvem: `.venv\Scripts\python.exe deploy
 
 | Arquivo | Para quê |
 |---|---|
+| `instalar.bat`, `instalar.py` | O instalador |
+| `verificar.py` | Confere o seu `config.toml` e o seu `.env` |
+| `AGENTS.md` | Guia para uma IA te ajudar |
 | `config.exemplo.toml` | Modelo do seu `config.toml`, com explicação de cada campo |
 | `financas/engine.py` | As contas (funções puras, testáveis) |
 | `financas/app.py` | As respostas do bot |

@@ -16,6 +16,8 @@ from pathlib import Path
 
 import requests
 
+import verificar
+
 BASE = Path(__file__).parent
 ENV = BASE / ".env"
 PASTA = "financas-bot"
@@ -27,7 +29,7 @@ ARQUIVOS = ["webapp.py", "config.toml", "financas/__init__.py", "financas/engine
 
 def ler_env() -> dict[str, str]:
     env = {}
-    for linha in ENV.read_text(encoding="utf-8").splitlines():
+    for linha in ENV.read_text(encoding="utf-8-sig").splitlines():
         if "=" in linha and not linha.lstrip().startswith("#"):
             k, v = linha.split("=", 1)
             env[k.strip()] = v.strip()
@@ -39,10 +41,28 @@ def gravar_env(env: dict[str, str]) -> None:
 
 
 def main() -> None:
+    """Falha de internet vira uma frase: o erro completo do Python mostraria o endereço com o token do bot."""
+    for fluxo in (sys.stdout, sys.stderr):
+        fluxo.reconfigure(encoding="utf-8")  # sem isto o Windows quebra nos emojis
+    try:
+        _deploy()
+    except requests.RequestException as erro:
+        resp = getattr(erro, "response", None)
+        codigo = f" (código {resp.status_code})" if resp is not None else ""
+        sys.exit(f"❌ A conexão falhou no meio do envio{codigo}. Confira a internet e rode de novo: pode repetir sem medo.")
+
+
+def _deploy() -> None:
     if not ENV.exists():
         sys.exit("Falta o arquivo .env: copie o .env.example para .env e preencha (veja o README).")
     if not (BASE / "config.toml").exists() and "--baixar-banco" not in sys.argv:
         sys.exit("Falta o config.toml: copie o config.exemplo.toml para config.toml e coloque os seus números.")
+    if "--baixar-banco" not in sys.argv:
+        print("🔎 Conferindo os seus arquivos…")
+        achados = verificar.checar_env(BASE) + verificar.checar_config(BASE)
+        verificar.mostrar(achados)
+        if verificar.tem_erro(achados):
+            sys.exit("\nNada foi enviado. Corrija os itens com ❌ e rode de novo.")
     env = ler_env()
     user, token = env.get("PA_USERNAME", ""), env.get("PA_API_TOKEN", "")
     if not user or not token:
@@ -127,13 +147,19 @@ def main() -> None:
     r = requests.get(f"https://{dominio}/tasks/saude", headers={"X-Token": env["TASKS_TOKEN"]}, timeout=30)
     if r.ok:
         j = r.json()
-        print(f"⏱️ Último tick: {j.get('tick_ultimo') or '?'} · última mensagem agendada: {j.get('ultimo_enviado') or '?'}")
+        if j.get("tick_ultimo"):
+            print(f"⏱️ Mensagens automáticas: última checagem {j['tick_ultimo']} · último envio {j.get('ultimo_enviado') or 'ainda nenhum'}")
         if j.get("aviso"):
             print("   ⚠️ " + j["aviso"].replace("\n", "\n   ⚠️ "))
 
     cron = f"https://{dominio}/tasks/tick?token={env['TASKS_TOKEN']}"
     (BASE / "CRON_URL.txt").write_text(cron + "\n", encoding="utf-8")
-    print("\n🎉 Pronto! A URL do cron está em CRON_URL.txt (é secreta: não compartilhe).")
+    print("\n🎉 O bot está no ar!")
+    if not env.get("CHAT_ID"):
+        print("👉 Mande 'oi' ao bot: ele responde o seu número. Coloque em CHAT_ID= no .env e rode o deploy de novo.")
+    if not (r.ok and r.json().get("tick_ultimo")):
+        print("👉 Falta ligar as mensagens automáticas (bom dia às 8h): em https://cron-job.org, crie uma tarefa a cada\n"
+              "   15 minutos com o endereço que está no arquivo CRON_URL.txt. Esse endereço é secreto: não compartilhe.")
 
 
 if __name__ == "__main__":

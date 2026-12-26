@@ -205,7 +205,7 @@ class TestFluxo(unittest.TestCase):
 
     def test_sem_pluggy_configurada(self):
         self.fin.banco = None
-        self.assertIn("não está configurada", self.fin.texto_conciliar(HOJE))
+        self.assertIn("não está ligada", self.fin.texto_conciliar(HOJE))
         self.assertEqual(self.fin.texto_conciliar(HOJE, automatico=True), "")
 
     def test_mostra_ate_quando_o_banco_foi_lido(self):
@@ -729,7 +729,7 @@ class TestCarteira(unittest.TestCase):
         self.assertIn("Tudo a 15% só em 18/09/2028", txt)
         self.assertIn("faltam", txt)
         fin2 = Financas(cfg, ex, DB(os.path.join(d, "c2.db")), banco=None)
-        self.assertIn("não está configurada", fin2.texto_carteira(date(2026, 10, 19)))
+        self.assertIn("não está ligada", fin2.texto_carteira(date(2026, 10, 19)))
 
 
 class TestMilhas(unittest.TestCase):

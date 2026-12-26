@@ -102,7 +102,8 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
         v = e.parse_valor(args[0]) if args else None
         if v is None:
             return (f"💰 Salário deste ciclo: {e.brl(self._renda_do_ciclo(c))} (esperado {e.brl(self.cfg_base.renda)})\n"
-                    "O bot lê o depósito no banco sozinho; se errar, `/salario 4500`.")
+                    + ("O bot lê o depósito no banco sozinho; se errar, `/salario 4500`." if self.banco
+                       else "Caiu um valor diferente este mês? Mande `/salario 4500`."))
         antes = self._renda_do_ciclo(c)
         self.db.set_opcao(f"renda_ciclo:{c.inicio.isoformat()}", str(round(v, 2)))
         sinal = "+" if v >= antes else "−"
@@ -184,7 +185,8 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
     def _texto_alerta(self, p: e.Plano, s: e.Situacao) -> str:
         usado, previsto = e.progresso(self.cfg, p, s)
         return (f"🔔 *Alerta precoce:* você já usou {usado:.0%} do ciclo; o plano previa {previsto:.0%} até hoje.\n"
-                f"Ainda dá para ajustar: redistribuindo, hoje são {e.brl(max(s.redistribuido, 0))}.")
+                + (f"Ainda dá para ajustar: redistribuindo, hoje são {e.brl(s.redistribuido)}." if s.redistribuido > 0
+                   else "Para voltar ao plano, o melhor é não gastar mais hoje."))
 
     # ---------------------------------------------------------- textos
     def texto_virada(self, hoje: date) -> str | None:
@@ -475,7 +477,7 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
             cod = 1 if cmd == "vr" else 2
             nome, emoji = self.CARTEIRAS[cod]
             antes = self._saldo_carteira(cod, hoje)
-            return (f"{emoji} Trocar o saldo do {nome}?\n{e.brl(antes)} → *{e.brl(v)}* ({e.brl(v - antes)})\n\n"
+            return (f"{emoji} Trocar o saldo do {nome}?\n{e.brl(antes)} → *{e.brl(v)}* ({"+" if v >= antes else ""}{e.brl(v - antes)})\n\n"
                     f"*sim* = acertar o saldo com o app\nFoi um gasto? Mande `{cmd} {args[0]} almoço`")
         antes, nome = {"reserva": (self._reserva(), "a reserva"),
                        "fgts": (self._fgts(hoje)[1], "o saldo do FGTS"),
@@ -483,7 +485,7 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
         extra = ""
         if cmd == "folga" and v - antes >= self.DINHEIRO_NOVO_MIN:
             extra = f"\n💡 Entram {e.brl(v - antes)} novos: parte é para *guardar*? Depois do sim, `/guardar VALOR`."
-        return f"Trocar {nome}?\n{e.brl(antes)} → *{e.brl(v)}* ({e.brl(v - antes)}){extra}\n\n*sim* para confirmar"
+        return f"Trocar {nome}?\n{e.brl(antes)} → *{e.brl(v)}* ({"+" if v >= antes else ""}{e.brl(v - antes)}){extra}\n\n*sim* para confirmar"
 
     def recategorizar(self, hoje: date, args: list[str] | None = None) -> str:
         """/recat: refaz a categoria dos gastos 'Outros' do ciclo com as palavras-chave atuais.
@@ -504,7 +506,7 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
     def texto_carteira(self, hoje: date) -> str:
         """/carteira: posições de renda fixa lidas da Pluggy, relógio do IR e gatilho da Fase 2."""
         if self.banco is None:
-            return "🏦 A Pluggy não está configurada (faltam PLUGGY_* no .env)."
+            return "🏦 Isto precisa da leitura do banco, que é opcional e não está ligada aqui. Para ligar, veja \"Ler o extrato do banco\" no README."
         try:
             lotes = [x for x in self.banco.investimentos() if x.get("emissao") and x.get("saldo") is not None]
         except Exception as erro:  # PluggyErro ou rede: mensagem curta, sem derrubar o bot
@@ -549,7 +551,7 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
         nos outros cartões sem render milha. /milhas 1200 grava o saldo do app do programa."""
         mc = self.ex.milhas
         if mc is None:
-            return "✈️ Falta a seção [milhas] no config.toml."
+            return "✈️ O controle de milhas é opcional e não está ligado. Para ligar, preencha a seção [milhas] do config.toml e rode o deploy."
         if args:
             v = e.parse_valor(args[0])
             if v is None:
@@ -688,13 +690,18 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
         if not dias:
             return "O ciclo acaba antes do fim de semana. Novo salário chegando 🎉"
         periodo = f"{NOMES_DIA[dias[0].weekday()]} {_d(dias[0])} a {NOMES_DIA[dias[-1].weekday()]} {_d(dias[-1])}"
-        if hoje.weekday() >= 4:
+        if valor < 0:
+            cab = (f"⚠️ *O fim de semana já está {e.brl(-valor)} acima do planejado*\n"
+                   "O que passar sai dos dias seguintes.")
+        elif hoje.weekday() >= 4:
             cab = f"🎉 *Seu fim de semana ainda tem {e.brl(valor)}*"
         else:
             cab = f"🎉 *Seu próximo fim de semana: {e.brl(valor)}*"
-        linhas = [cab, f"({periodo})", ""]
+        linhas = [cab, f"({periodo})", "", "O plano para cada dia:"]
         for d in dias:
             linhas.append(f"  {NOMES_DIA[d.weekday()]}: {e.brl(e.cota(self.cfg, p, d))}")
+        if valor < 0:
+            return "\n".join(linhas)
         if hoje.weekday() < 4:
             linhas += ["", "Considerando que você não passe do valor dos dias até lá."]
         linhas += ["", "Dica: defina hoje quanto vai levar para o rolê. Fica mais fácil decidir antes do que no meio da noite."]
@@ -800,7 +807,7 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
     def texto_lembrete_fgts(self, hoje: date) -> str | None:
         """Passados 6 meses do último saldo conferido, lembra (toda segunda) até você mandar /fgts."""
         estimado, base, data = self._fgts(hoje)
-        if (hoje - data).days < 182:
+        if not base or (hoje - data).days < 182:   # sem FGTS no config: nada a lembrar
             return None
         m = ap.meses_entre(data, hoje)
         bruto = self.ex.apartamento.salario_bruto if self.ex.apartamento else 0.0
@@ -866,7 +873,7 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
                 d = m0 - m1
                 n = f"{abs(d)} {'mês' if abs(d) == 1 else 'meses'}"
                 linhas.append(f"   {n} {'mais cedo' if d > 0 else 'mais tarde'}")
-        linhas += ["", "Para valer de verdade: depois do salário novo, eu atualizo o `config.toml`."]
+        linhas += ["", "Para valer de verdade, mude os valores em `[apartamento]` no `config.toml` e rode o deploy."]
         return "\n".join(linhas)
 
     def texto_ape(self, hoje: date, args: list[str] | None = None) -> str:
@@ -902,7 +909,7 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
                 linhas.append(f"{rotulo}: {e.brl(alvo)} → faltam {e.brl(falta)}, "
                               f"~{meses} meses ({quando.strftime('%m/%Y')}, aos {idade})")
         linhas += ["", f"{1 - m.extras_pct_ape:.0%} dos extras ficam para viver"
-                       + (f"; {m.nota_extras}" if m.nota_extras else "") + ". Veja /real para o gasto de verdade."]
+                       + (f"; {m.nota_extras}" if m.nota_extras else "") + "." + (" Veja /real para o gasto de verdade." if self.banco else "")]
         return "\n".join(linhas)
 
     def texto_entrada(self, hoje: date, args: list[str]) -> str:
@@ -959,7 +966,7 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
             "🛟 *Sua pista de segurança*",
             f"(custo de vida desempregado: {e.brl(seg.custo_mensal)}/mês)",
             "",
-            f"Só com você ({e.brl(reserva)}): *{so:.1f} meses*",
+            f"Só com você ({e.brl(reserva)}): *{f'{so:.1f}'.replace('.', ',')} meses*",
             f"Demissão sem justa causa (+ FGTS, multa, seguro): *{a_lo:.0f} a {a_hi:.0f} meses*",
             "",
         ]
@@ -1045,6 +1052,9 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
         dias_plano = [d for d in p.dias() if ini <= d <= fim]
         cats = self.db.categorias_entre(ini, fim)
         total = sum(v for _, v in cats)
+        primeira = self.db.primeira_data()
+        if (not primeira or primeira > fim) and not self.fechar_semanas(hoje):
+            return "📆 Você ainda não tem uma semana completa aqui. O primeiro resumo chega no domingo à noite."
         linhas = [f"📆 *Sua semana ({_d(ini)} a {_d(fim)})*", "", f"Gasto: {e.brl(total)}"]
         if dias_plano and len(dias_plano) == 7:
             previsto = sum(e.cota(self.cfg, p, d) for d in dias_plano)
@@ -1137,15 +1147,23 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
         return "\n".join(linhas)
 
     # ---------------------------------------------------------- ações
-    def registrar(self, texto: str, hoje: date) -> str | None:
-        l = e.parse_lancamento(texto, hoje)
+    def registrar(self, texto: str, hoje: date, frase: bool = True) -> str | None:
+        l = e.parse_lancamento(texto, hoje, frase)
         if l is None:
             return None
+        resp = self._registrar(l, hoje)
+        if l.outro_valor and resp.startswith(("✅", "🍽", "🛒")):
+            resp += (f"\n\n🔎 Vi dois números e anotei {e.brl(l.valor + l.receber_valor)}. "
+                     "Se não era esse, mande /desfazer e escreva só o valor certo.")
+        return resp
+
+    def _registrar(self, l: e.Lancamento, hoje: date) -> str:
         if e.categorizar(l.descricao) == "Outros" and (aprendida := self.db.categoria_aprendida(l.descricao)):
             l = replace(l, categoria=aprendida)  # loja que você já ensinou com /corrigir
         c = e.ciclo_de(hoje, self.cfg.dia_pagamento)
         if not (c.inicio <= l.data <= c.fim):
-            return "Essa data é de outro ciclo. Por enquanto só registro gastos do ciclo atual."
+            return (f"📅 {_d(l.data)} é de antes do último salário ({_d(c.inicio)}): não anotei nada. "
+                    "Só registro gastos do mês atual, de um salário ao outro.")
         dup = self._duplica_do_banco(l)
         p_antes, s_antes = self.situacao(hoje)
         alerta_antes = e.alerta_precoce(self.cfg, p_antes, s_antes, self.ex.alerta_folga)
@@ -1184,7 +1202,7 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
             self.db.add_gasto(l)
 
         p, s = self.situacao(hoje)
-        quando = " (ontem)" if l.data != hoje else ""
+        quando = {0: "", 1: " (ontem)"}.get((hoje - l.data).days, f" ({_d(l.data)})")
         resp = f"✅ {e.brl(l.valor)} · {l.categoria} · {l.descricao}{quando}{nota_fundo}"
         if l.receber_valor:
             resp += f"\n🤝 A receber de {l.receber_de or 'alguém'}: {e.brl(l.receber_valor)}"
@@ -1269,6 +1287,13 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
         linhas += ["", f"Próximo ciclo já comprometido: {e.brl(comp)}"]
         return "\n".join(linhas)
 
+    def boas_vindas(self, hoje: date) -> str:
+        """/start: curto. Quem ainda não usou recebe o valor de hoje e como ajustar o ponto de partida."""
+        c = e.ciclo_de(hoje, self.cfg.dia_pagamento)
+        if self.db.primeira_data() or hoje == c.inicio:
+            return BOAS_VINDAS
+        return BOAS_VINDAS + "\n\n" + COMECAR
+
     def inicio(self, args: list[str], hoje: date) -> str:
         """/inicio restante 1200  |  /inicio gastei 2100"""
         uso = ("Para começar no meio do ciclo, use uma das opções:\n\n"
@@ -1276,6 +1301,9 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
                "→ \"Tenho R$ 1.200 livres até o fim do ciclo, já separando o que falta pagar de fixos e parcelas.\"\n\n"
                "*/inicio gastei 2100*\n"
                "→ \"Já gastei R$ 2.100 de variável desde o último salário.\"")
+        args = [a for a in args if a.lower() != "r$"]
+        if len(args) == 1 and e.parse_valor(args[0]) is not None:
+            args = ["restante", args[0]]   # "/inicio 1200": o caso comum é "tenho isso até o salário"
         if len(args) < 2:
             return uso
         modo, valor = args[0].lower(), e.parse_valor(args[1])
@@ -1289,7 +1317,10 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
             if d == hoje:
                 return "Hoje é o primeiro dia do ciclo, não há gasto anterior a registrar. 🙂"
             self.db.add_gasto(e.Lancamento(valor, "gastos antes do bot", "Outros", "", d))
-        return "Pronto! Seu ponto de partida está ajustado.\n\n" + self.texto_hoje(hoje)
+        guarda = self.historico(hoje).plano.imprevisto
+        nota = (f"\nDesse dinheiro, {e.brl(guarda)} ficam no fundo de imprevistos (multa, conserto…)."
+                if modo == "restante" and guarda else "")
+        return f"Pronto! Seu ponto de partida está ajustado.{nota}\n\n" + self.texto_hoje(hoje)
 
     def renda(self, args: list[str], hoje: date) -> str:
         """/renda 800 freela [bonus] [anterior] · /renda desfazer (apaga a última renda lançada).
@@ -1316,7 +1347,8 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
         return (f"💼 {e.brl(valor)} ({desc}) registrados *fora* do orçamento diário.\n"
                 "Esse dinheiro fica como reserva. Se quiser usar parte dele no dia a dia, "
                 f"registre com /renda {args[0]} {desc} bonus"
-                + (self.LEMBRETE_DESTINO.format(valor=e.brl(valor)) if valor >= self.DINHEIRO_NOVO_MIN else ""))
+                + ("\n\n💡 Vai guardar uma parte para a sua meta? Mande `/guardar VALOR descrição`."
+                   if valor >= self.DINHEIRO_NOVO_MIN else ""))
 
     def categoria_de(self, descricao: str, do_banco: str | None = None) -> str:
         """Palavras-chave primeiro; sem elas, a categoria que essa loja recebeu da última vez; por último,
@@ -1434,14 +1466,28 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
 
     def texto_fixos(self) -> str:
         linhas = ["🏠 *Gastos fixos*"] + [f"  {k.replace('_', ' ')}: {e.brl(v)}" for k, v in self.cfg.fixos.items()]
-        linhas += [f"  *Total: {e.brl(self.cfg.total_fixos)}*", "", "Para mudar, edite o config.toml."]
+        linhas += [f"  *Total: {e.brl(self.cfg.total_fixos)}*", "", "Para mudar, edite o config.toml no computador e rode o deploy de novo."]
         return "\n".join(linhas)
 
 
-AJUDA = """👋 *Seu bot de finanças*
+BOAS_VINDAS = """👋 *Oi! Eu te digo quanto dá para gastar hoje.*
+
+Gastou? Me mande o valor e o quê:
+  `35 bar` · `uber 22,50` · `ontem 80 mercado`
+
+Quer saber quanto tem? Mande `hoje`.
+Errou? Mande `desfazer`.
+
+São só essas três coisas no dia a dia. O resto está em /ajuda."""
+
+COMECAR = """*Antes de começar:* quanto você tem livre até o próximo salário, já separando as contas que faltam pagar?
+Se for R$ 1.200, mande `/inicio 1200`.
+(Se o salário acabou de cair, não precisa.)"""
+
+AJUDA = """📖 *Tudo o que eu faço*
 
 *Registrar gasto*: só mandar uma mensagem:
-  `35 bar` · `uber 22,50` · `ontem 80 rolê`
+  `35 bar` · `uber 22,50` · `ontem 80 rolê` · `12/01 30 farmácia`
   `150 bar -50 ana`  (você pagou 150, a Ana te deve 50)
   `vr 45 almoço` · `va 80 mercado`  (saem do VR / VA, não do valor do dia)
   `multa 130`  (Imprevisto: sai do fundo de imprevistos)
@@ -1455,7 +1501,7 @@ AJUDA = """👋 *Seu bot de finanças*
 /stress: até onde dá para gastar sem apertar
 
 *Ajustes*
-/inicio restante 1200: começar no meio do mês
+/inicio 1200: começar no meio do mês (o que resta até o salário)
 /vr 300 · /va 250: acertar o saldo com o app do cartão
 /renda 800 freela: dinheiro extra (`bonus` no fim soma ao mês)
 /folga 140: dinheiro para viver fora do valor do dia

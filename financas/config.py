@@ -81,8 +81,8 @@ class Ferias:
 
 
 def carregar(caminho: str | Path) -> tuple[Config, Extras]:
-    with open(caminho, "rb") as f:
-        raw = tomllib.load(f)
+    # utf-8-sig: alguns editores do Windows gravam uma marca invisível no começo que o tomllib recusa
+    raw = tomllib.loads(Path(caminho).read_text(encoding="utf-8-sig"))
     usar_categorias_extras(raw.get("categorias", {}))
     pesos = {d: float(raw["pesos"][d]) for d in DIAS_SEMANA}
     parcelas = [

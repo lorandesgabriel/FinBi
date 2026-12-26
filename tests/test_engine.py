@@ -278,7 +278,7 @@ class TestModelo(unittest.TestCase):
 
     def test_pista(self):
         t = self.f.texto_pista()
-        self.assertIn("5.0 meses", t)            # 20.000 / 4.000
+        self.assertIn("5,0 meses", t)            # 20.000 / 4.000
         self.assertIn("faltam R$ 16.000,00", t)  # meta 9 meses = 36.000
 
     def test_alerta_precoce(self):

@@ -5,6 +5,7 @@ Funções puras, sem banco e sem Telegram, para facilitar teste.
 from __future__ import annotations
 
 import re
+from calendar import monthrange
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
@@ -18,7 +19,7 @@ FERIADOS_FIXOS = {(1, 1), (4, 21), (5, 1), (9, 7), (10, 12), (11, 2), (11, 15), 
 
 def dia_pagamento(ano: int, mes: int, dia: int) -> date:
     """Dia nominal do pagamento, antecipado para o dia útil anterior (fim de semana/feriado)."""
-    d = date(ano, mes, dia)
+    d = date(ano, mes, min(dia, monthrange(ano, mes)[1]))  # dia 31 em mês curto = último dia do mês
     while d.weekday() >= 5 or (d.month, d.day) in FERIADOS_FIXOS:
         d -= timedelta(days=1)
     return d
@@ -356,7 +357,7 @@ CATEGORIAS = {
     "Delivery": ["ifood", "ifd", "99food", "delivery", "rappi", "pizza", "lanche"],
     "Mercado": ["mercado", "supermercado", "minimercado", "feira", "padaria", "hortifruti", "oxxo", "hirota",
                 "carrefour", "atacadao", "atacadão", "sacolao", "sacolão", "acougue", "açougue", "agua", "água",
-                "mel", "assai", "assaí", "emporio", "empório", "quitanda"],
+                "mel", "pao", "pão", "paes", "pães", "leite", "fruta", "frutas", "verdura", "carne", "assai", "assaí", "emporio", "empório", "quitanda"],
     "Transporte": ["uber", "uberrides", "99", "taxi", "táxi", "gasolina", "combustivel", "metro", "metrô", "onibus", "ônibus", "estacionamento", "posto", "shell", "ipiranga",
                    "transporte", "cptm", "autopass", "sptrans", "bilhete", "mobi", "trem", "patinete"],
     "Saúde": ["farmacia", "farmácia", "remedio", "remédio", "medico", "médico", "dentista", "drogaria", "drogasil",
@@ -446,6 +447,7 @@ class Lancamento:
     vr: bool = False       # carteira VR (Ticket Restaurante)
     va: bool = False       # carteira VA (Ticket Alimentação)
     fundo: bool = False    # pago pelo Fundo de Imprevistos, não pelo valor do dia
+    outro_valor: float = 0.0  # havia outro número na mensagem ("2 cervejas 30"): a resposta avisa qual valeu
 
     @property
     def carteira(self) -> int:
@@ -453,13 +455,60 @@ class Lancamento:
         return 2 if self.va else int(self.vr)
 
 
-def parse_lancamento(texto: str, hoje: date) -> Lancamento | None:
+_DATA = re.compile(r"^(\d{1,2})/(\d{1,2})$")
+_VERBOS = {"gastei", "paguei", "comprei", "gasto"}
+_LIGACAO = {"no", "na", "nos", "nas", "de", "do", "da", "em", "com", "um", "uma", "o", "a", "ao", "pro", "pra", "para"}
+_MOEDA = {"r$", "reais", "conto", "contos"}
+
+
+def _data_digitada(tok: str, hoje: date) -> date | None:
+    """'12/01' → o 12/01 mais recente (nunca no futuro). None = não é data."""
+    m = _DATA.match(tok)
+    if not m:
+        return None
+    for ano in (hoje.year, hoje.year - 1):
+        try:
+            d = date(ano, int(m[2]), int(m[1]))
+        except ValueError:
+            continue
+        if d <= hoje:
+            return d
+    return None
+
+
+def _limpar_frase(desc: list[str]) -> list[str]:
+    """'gastei no mercado' → 'mercado'; 'comprei um tenis de' → 'tenis'. Só mexe nas pontas."""
+    d = list(desc)
+    if d and d[0].lower() in _VERBOS and len(d) > 1:
+        d = d[1:]
+    while len(d) > 1 and d[0].lower() in _LIGACAO:
+        d = d[1:]
+    while len(d) > 1 and d[-1].lower() in _LIGACAO:
+        d = d[:-1]
+    return d
+
+
+def parse_lancamento(texto: str, hoje: date, frase: bool = True) -> Lancamento | None:
     """Ex.: '35 bar', 'uber 22,50', 'mercado 180 itau', '150 bar -50 joão',
-    'ontem 80 rolê', 'vr 45 almoço'."""
+    'ontem 80 rolê', 'vr 45 almoço', 'gastei 40 no mercado', '12/01 30 farmácia'.
+    frase=False: veio do Apple Pay; o nome da loja fica como chegou."""
     toks = texto.strip().split()
+    if frase:
+        toks = [t for t in (t.strip(",;!") for t in toks) if t and t.lower() not in _MOEDA]
     if not toks:
         return None
     data = hoje
+    # dd/mm só na primeira ou na última palavra: no meio costuma ser parcela ("loja 01/10 50")
+    for i in (0, len(toks) - 1):
+        if frase and len(toks) > 1 and (d := _data_digitada(toks[i], hoje)):
+            data = d
+            del toks[i]
+            break
+    # Dois números ("2 cervejas 30"): o maior é o preço. "99" ao lado de outro número é o app de corrida.
+    positivos = [(i, v) for i, t in enumerate(toks) if (v := parse_valor(t)) is not None and v > 0]
+    candidatos = [x for x in positivos if toks[x[0]] != "99"] or positivos
+    i_valor = max(candidatos, key=lambda x: x[1])[0] if candidatos else -1
+    outro_valor = next((v for i, v in candidatos if i != i_valor), 0.0)
     vr = va = False
     valor = None
     receber_valor, receber_de = 0.0, ""
@@ -475,6 +524,8 @@ def parse_lancamento(texto: str, hoje: date) -> Lancamento | None:
         # descrição e o gasto saía do valor do dia em silêncio
         if tl == "ontem":
             data = hoje - timedelta(days=1)
+        elif frase and tl == "anteontem":
+            data = hoje - timedelta(days=2)
         elif tl in ("vr", "va"):
             vr, va = vr or tl == "vr", va or tl == "va"
         elif v is not None and v < 0 and valor is not None:
@@ -482,7 +533,7 @@ def parse_lancamento(texto: str, hoje: date) -> Lancamento | None:
             if i + 1 < len(toks) and parse_valor(toks[i + 1]) is None:
                 receber_de = toks[i + 1]
                 i += 1
-        elif v is not None and v > 0 and valor is None:
+        elif i == i_valor:
             valor = v
         elif tl.startswith("cartao:"):  # vem do atalho do iPhone; "latam" solto segue sendo descrição (voo)
             cartao = tl.removeprefix("cartao:")
@@ -494,7 +545,7 @@ def parse_lancamento(texto: str, hoje: date) -> Lancamento | None:
 
     if valor is None or (vr and va):  # "vr va 30" é ambíguo: melhor não entender do que errar a carteira
         return None
-    descricao = " ".join(desc) or "sem descrição"
+    descricao = " ".join(_limpar_frase(desc) if frase else desc) or "sem descrição"
     return Lancamento(
         valor=round(valor - receber_valor, 2),
         descricao=descricao,
@@ -505,6 +556,7 @@ def parse_lancamento(texto: str, hoje: date) -> Lancamento | None:
         receber_valor=receber_valor,
         vr=vr,
         va=va,
+        outro_valor=outro_valor,
     )
 
 

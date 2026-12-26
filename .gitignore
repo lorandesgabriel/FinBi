@@ -3,7 +3,10 @@
 .env.*
 !.env.example
 config.toml
+config.toml.txt
+config.antigo-*.toml
 CRON_URL.txt
+CRON_URL*.txt
 *.db
 *.db-journal
 backups/

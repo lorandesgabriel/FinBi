@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 from . import engine as e
 from .pluggy import PluggyErro, Transacao, casar
 
-SEM_BANCO = "🏦 A Pluggy não está configurada (faltam PLUGGY_* no .env)."
+SEM_BANCO = "🏦 Isto precisa da leitura do banco, que é opcional e não está ligada aqui. Para ligar, veja \"Ler o extrato do banco\" no README."
 ROTULO = {"itau": "itaú", "nubank": "nubank"}
 PARCELADO = re.compile(r"(?<!\d)\d{1,2}\s*/\s*\d{1,2}(?!\d)|parcela", re.I)  # "LOJA 03/10": já está em [[parcelas]]
 _PARCELA_N = re.compile(r"(?<!\d)(\d{1,2})\s*/\s*(\d{1,2})(?!\d)")

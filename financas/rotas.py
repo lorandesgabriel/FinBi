@@ -1,9 +1,12 @@
 """Texto do Telegram → resposta. Usado pelo webhook (nuvem)."""
 from __future__ import annotations
 
+import difflib
 import json
 import os
+import re
 import time
+import unicodedata
 from datetime import date, datetime, timedelta
 
 from . import engine as e
@@ -97,6 +100,8 @@ def responder(fin: Financas, texto: str, hoje: date, pode_confirmar: bool = True
         r, aviso = _pendente(fin, texto, hoje)
         if r is not None:
             return r
+    if not pode_confirmar:   # Apple Pay: "valor loja", nunca conversa
+        return fin.registrar(texto, hoje, frase=False) or _nao_entendi(texto)
     return aviso + _responder(fin, texto, hoje)
 
 
@@ -105,7 +110,7 @@ def _responder(fin: Financas, texto: str, hoje: date) -> str:
         partes = texto.split()
         cmd = partes[0][1:].split("@")[0].lower()
         if cmd == "start":
-            return AJUDA
+            return fin.boas_vindas(hoje)
         if cmd == "va" and len(partes) > 1 and partes[1].lower() == "meses":
             return fin.va_meses(partes[2:], hoje)
         if cmd == "va" and len(partes) > 1 and partes[1].lower() == "usar":
@@ -126,8 +131,54 @@ def _responder(fin: Financas, texto: str, hoje: date) -> str:
             return previa
         if fn := COMANDOS.get(cmd):
             return fn(fin, partes[1:], hoje)
-        return "Comando desconhecido. Veja /ajuda"
-    return fin.registrar(texto, hoje) or "Não entendi 🤔 Mande algo como `35 bar` ou veja /ajuda"
+        parecido = FRASES.get(cmd) or next(iter(difflib.get_close_matches(cmd, COMANDOS, 1, 0.7)), None)
+        dica = f" Era /{parecido}?" if parecido else ""
+        return f"Não conheço esse comando.{dica} A lista completa está em /ajuda"
+    return _conversa(fin, texto, hoje) or fin.registrar(texto, hoje) or _nao_entendi(texto)
+
+
+# Jeito de gente falar → comando. Só vale para mensagem sem número (com número é gasto) e que só consulta,
+# fora o "desfazer", que é o mesmo do botão de sempre.
+FRASES = {
+    "help": "ajuda", "menu": "ajuda", "comandos": "ajuda", "como funciona": "ajuda", "socorro": "ajuda",
+    "saldo": "hoje", "quanto": "hoje", "quanto tenho": "hoje", "quanto tenho hoje": "hoje", "quanto sobrou": "hoje",
+    "quanto posso gastar": "hoje", "quanto posso gastar hoje": "hoje", "quanto eu posso gastar hoje": "hoje",
+    "quanto posso gastar hj": "hoje", "quanto da pra gastar hoje": "hoje", "quanto da pra gastar": "hoje",
+    "gasto": "gastos", "extrato": "gastos", "o que gastei": "gastos", "o que gastei hoje": "gastos",
+    "quanto gastei": "gastos", "quanto gastei hoje": "gastos",
+    "desfaz": "desfazer", "apagar ultimo": "desfazer", "apaga o ultimo": "desfazer", "apaga": "desfazer",
+    "fim de semana": "fds", "final de semana": "fds", "quanto tenho pro fim de semana": "fds",
+    "mes": "ciclo", "resumo": "ciclo", "resumo do mes": "ciclo", "resumo da semana": "semana",
+    "contas": "fixos",
+}
+SEM_BARRA = ("ajuda", "hoje", "gastos", "desfazer", "fds", "semana", "ciclo", "fixos", "parcelas", "pista", "receber")
+OLA = {"oi", "ola", "oie", "opa", "eai", "e ai", "bom dia", "boa tarde", "boa noite", "comecar", "iniciar"}
+OBRIGADO = {"obrigado", "obrigada", "valeu", "vlw", "brigado", "brigada", "show", "beleza", "blz", "top", "tks"}
+
+
+def _conversa(fin: Financas, texto: str, hoje: date) -> str | None:
+    """Mensagem sem número e sem barra: consulta em linguagem comum. None = não é nada disso."""
+    if re.search(r"\d", texto):
+        return None
+    limpo = "".join(c for c in unicodedata.normalize("NFD", texto.lower()) if unicodedata.category(c) != "Mn")
+    limpo = " ".join(re.findall(r"[a-z]+", limpo))
+    if limpo in OLA:
+        return fin.boas_vindas(hoje)
+    if limpo in OBRIGADO:
+        return "Por nada! 🙂"
+    if limpo in ("sim", "nao", "ok"):
+        return "Não há nada esperando confirmação agora. 🙂"
+    cmd = limpo if limpo in SEM_BARRA else FRASES.get(limpo)
+    return COMANDOS[cmd](fin, [], hoje) if cmd else None
+
+
+def _nao_entendi(texto: str) -> str:
+    palavras = re.findall(r"[^\W\d_]+", texto)
+    if 1 <= len(palavras) <= 3 and not re.search(r"[\d?]", texto):
+        nome = " ".join(palavras)[:30]
+        return f"Quanto foi? Mande o valor junto, assim: `{nome} 35`"
+    return ("Não entendi 🤔 Para anotar um gasto, mande o valor e o quê: `35 bar`.\n"
+            "Para saber quanto tem, mande `hoje`. O resto está em /ajuda")
 
 
 # ---------------------------------------------------------------- agenda
