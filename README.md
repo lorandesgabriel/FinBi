@@ -89,7 +89,7 @@ O `CRON_URL.txt` é secreto: não mande para ninguém.
 ### 4. Primeiras mensagens
 
 No Telegram, mande `/inicio 1200`, trocando 1200 pelo que você tem livre até o próximo salário (já separando as contas que
-faltam pagar). Depois é só:
+faltam pagar). Conte como se hoje você ainda não tivesse gastado nada ([por quê](#contou-duas-vezes)). Depois é só:
 
 - `35 bar` para anotar um gasto;
 - `hoje` para saber quanto dá para gastar;
@@ -112,7 +112,7 @@ Abra o **`instalar.bat`** de novo. Com o bot já configurado, ele mostra um menu
 2. **Ligar o banco** (opcional, [explicado abaixo](#ler-o-extrato-do-banco-pluggy--meupluggy)).
 3. **Colocar no ar.** Envia as mudanças. Sem isso, o bot continua com os números antigos.
 
-Usou `/inicio` neste mês? Mande de novo depois de mudar os números, com o que você tem livre agora.
+Usou `/inicio` neste mês? Mande de novo depois de mudar os números, com o que você tinha livre no começo do dia.
 
 O resto (vales, peso do fim de semana, parcelas, lembretes) fica no `config.toml`: abra no Bloco de Notas, mude, salve e escolha
 **Colocar no ar**. Se houver erro, ele diz a linha e não envia nada.
@@ -144,7 +144,19 @@ um chat, anexe os arquivos `README.md` e `AGENTS.md`. Aí cole:
 | Ele responde "Seu CHAT_ID é…" | Copie o número, abra o `instalar.bat` de novo, cole quando ele pedir e coloque no ar |
 | O bom dia não chega | Confira no cron-job.org se a tarefa está ativa e a cada 15 minutos |
 | Mudei os números e nada mudou | Falta **Colocar no ar**, no `instalar.bat`. Se já fez, mande `/inicio` de novo |
-| O valor do dia parece errado | Mande `/inicio` com o que você tem livre hoje |
+| O valor do dia parece errado | Mande `/inicio` com o que você tinha livre no começo do dia. Veja também [Contou duas vezes?](#contou-duas-vezes) |
+
+### Contou duas vezes?
+
+O `/inicio` vale desde o começo do dia em que você manda, então os gastos **desse mesmo dia** são descontados dele. Exemplo: você
+tinha R$ 1.200, gastou R$ 50 no almoço e só depois mandou `/inicio 1150`. O almoço já saiu dos R$ 1.150; se ele for lançado, à mão ou
+pelo banco, sai de novo.
+
+- O jeito certo: mandar `/inicio 1200`, o valor de antes do almoço, e deixar o almoço ser lançado.
+- Já mandou 1150? Então ignore o almoço quando ele aparecer no `/conciliar` (`/ignorar` e o número dele), ou apague se já foi lançado
+  (`/apagar` e o número que aparece no `/gastos`).
+
+Gastos de dias anteriores ao `/inicio` não têm esse problema: o bot nem busca no banco.
 
 ---
 
@@ -153,7 +165,8 @@ um chat, anexe os arquivos `README.md` e `AGENTS.md`. Aí cole:
 ### Ler o extrato do banco (Pluggy + MeuPluggy)
 
 O bot pode ler (só ler, nunca mexer) as transações do seu banco pelo Open Finance. Às 20h ele lança o que você esqueceu, e
-também acha o depósito do salário. Para ver na hora, mande `/conciliar`.
+também acha o depósito do salário. Para ver na hora, mande `/conciliar`: ele lista o que falta e diz o que responder. Compra
+parcelada nova ele não lança sozinho: espera você decidir.
 
 1. Crie uma conta em [meu.pluggy.ai](https://meu.pluggy.ai) e conecte o seu banco (você autoriza no app do banco).
 2. Crie uma conta em [dashboard.pluggy.ai](https://dashboard.pluggy.ai) e abra a aplicação de demonstração (**Demo**). Lá estão
@@ -177,7 +190,7 @@ parado na poupança não entra na conta. Outro banco só precisa ser ligado se v
 - **Conta fixa** (aluguel, academia) paga por esse banco: já foi descontada do mês e pode aparecer de novo como gasto.
 
 Nos dois casos, mande `/desfazer` logo em seguida, que apaga o último lançamento. Se já lançou outra coisa depois, veja o número em
-`/gastos` e mande `/apagar 12`. Ele não lança de novo. Para nunca perguntar sobre uma conta fixa, ponha um trecho do nome que
+`/gastos` e mande `/apagar` com ele. Ele não lança de novo. Para nunca perguntar sobre uma conta fixa, ponha um trecho do nome que
 aparece no extrato em `ignorar`, na seção `[conciliacao]` do `config.toml`.
 
 O extrato chega sozinho, com até um dia de atraso (não dá para forçar). A autorização do banco vence, normalmente em 12 meses:

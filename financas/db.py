@@ -373,8 +373,7 @@ class DB:
     def gastos_para_casar(self, ini: date, fim: date) -> list[tuple[int, date, float, float, str]]:
         """(id, data, valor seu, valor a receber de amigos, cartão) dos gastos de cartão/conta: do valor do dia,
         do fundo e do "pra viver" (vr=3, `/folga -X descrição`); sem VR/VA, que o banco não cobra.
-        Até 17/12/2026 o vr=3 ficava de fora, e a rotina das 20h lançava de novo no dia o que já tinha
-        saído do pra viver (BUS 285,83, Pix 159,09, Mercado Livre 45,38)."""
+        Sem o vr=3, a rotina das 20h lançaria de novo no dia o que já saiu do pra viver."""
         rows = self.con.execute(
             "SELECT g.id, g.data, g.valor, COALESCE(SUM(r.valor), 0), COALESCE(g.cartao, '') FROM gastos g "
             "LEFT JOIN receber r ON r.gasto_id = g.id WHERE g.vr IN (0, 3) AND g.valor > 0 AND g.data BETWEEN ? AND ? "

@@ -355,7 +355,7 @@ def mudar_numeros(hoje: date) -> bool:
         print("Deixei como estava antes.")
         return False
     guardar_copia(texto, hoje)
-    print("Os meses que já fecharam não mudam. Se você usou /inicio neste mês, mande de novo com o que tem livre agora:")
+    print("Os meses que já fecharam não mudam. Se você usou /inicio neste mês, mande de novo, com o que você tinha livre no começo de hoje:")
     print("sem isso, a mudança só aparece no próximo salário.")
     return True
 

@@ -1,5 +1,5 @@
 from tests import CONFIG
-import os, sys, tempfile, unittest
+import os, re, sys, tempfile, unittest
 from datetime import date, datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -66,13 +66,13 @@ class TestCasar(unittest.TestCase):
         self.assertEqual(len(sem), 1)
 
     def test_valor_arredondado_casa(self):
-        # banco 21,61; você lançou 21,70 (caso real que gerou duplicata)
+        # banco 21,61; você lançou 21,70
         pares, sem = casar([self.t("a", date(2026, 10, 15), 21.61)], [(1, date(2026, 10, 15), 21.70, 0)])
         self.assertEqual(pares, {"a": 1})
         self.assertEqual(sem, [])
 
     def test_arredondado_para_cima_ate_um_real_casa(self):
-        # caso real (13/11): banco 99Food 31,49; você lançou "hamburguer" 32 (diferença 0,51)
+        # banco 31,49; você lançou "hamburguer" 32 (diferença 0,51)
         d = date(2026, 11, 13)
         pares, sem = casar([self.t("a", d, 31.49)], [(165, d + timedelta(days=1), 32.0, 0)])
         self.assertEqual(pares, {"a": 165})
@@ -85,7 +85,7 @@ class TestCasar(unittest.TestCase):
         self.assertEqual(pares, {"a": 2})
 
     def test_duas_cobrancas_da_mesma_loja_casam_com_o_total_lancado(self):
-        # caso real (10/11): lavanderia 35 lançada à mão; o banco trouxe 2 × 17,50 e o total entrou em dobro
+        # lavanderia 35 lançada à mão e o banco traz 2 × 17,50: não pode contar em dobro
         d = date(2026, 11, 10)
         pares, sem = casar([self.t("a", d, 17.5), self.t("b", d, 17.5)], [(143, d, 35.0, 0)])
         self.assertEqual(pares, {"a": 143, "b": 143})
@@ -100,7 +100,7 @@ class TestCasar(unittest.TestCase):
         self.assertEqual(len(sem), 2)
 
     def test_apple_pay_no_cartao_nao_casa_com_pix(self):
-        # caso real: um Pix de R$ 20 casou com uma compra de R$ 20,90 no cartão
+        # um Pix de R$ 20 não pode casar com uma compra de R$ 20,90 no cartão
         d = date(2026, 11, 29)
         pix = Transacao("p", d, "Pix Fulano", 20.0, "conta", "", "")
         _, sem = casar([pix], [(252, d, 20.90, 0, "latam")])
@@ -113,7 +113,7 @@ class TestCasar(unittest.TestCase):
         self.assertEqual(sem, [nub])
 
     def test_arredondado_so_casa_ate_um_dia(self):
-        # caso real (27/11): 99Food 7,99 casou com um gasto de 7,00 lançado em 29/11
+        # 7,99 não pode casar com um gasto de 7,00 lançado dois dias depois
         d = date(2026, 11, 27)
         _, sem = casar([self.t("a", d, 7.99)], [(253, d + timedelta(days=2), 7.0, 0)])
         self.assertEqual(len(sem), 1)
@@ -166,7 +166,7 @@ class TestFluxo(unittest.TestCase):
         self.db.close()
 
     def test_compra_avisada_antes_chega_e_fica_fora_do_dia(self):
-        # caso real (12/11): ~900 no cartão para um amigo; só as milhas contam
+        # compra no cartão para um amigo: só as milhas contam
         self.assertIn("fica fora", self.fin.ignorar(["previsto", "900", "amigo"], HOJE))
         self.trs.append(Transacao("z", date(2026, 11, 4), "LOJA DO AMIGO", 912.40, "cartao", "itau", ""))
         txt = self.fin.texto_conciliar(HOJE, automatico=True)
@@ -177,18 +177,18 @@ class TestFluxo(unittest.TestCase):
         self.assertIn("OUTRA", self.fin.texto_conciliar(HOJE))          # o aviso vale para uma compra só
 
     def test_gasto_do_pra_viver_casa_com_o_banco_e_nao_volta_ao_dia(self):
-        # caso real (16–17/12): /folga -285,83 passagem; às 20h a cobrança do banco entrou de novo no dia
+        # a cobrança do banco não pode entrar de novo no dia
         self.fin.folga(["400"], HOJE)
-        self.fin.folga(["-285,83", "passagem", "bus"], date(2026, 11, 4))
-        self.trs.append(Transacao("bus", date(2026, 11, 4), "BUS SERVICOS", 285.83, "cartao", "itau", ""))
+        self.fin.folga(["-250,40", "passagem", "bus"], date(2026, 11, 4))
+        self.trs.append(Transacao("bus", date(2026, 11, 4), "BUS SERVICOS", 250.40, "cartao", "itau", ""))
         txt = self.fin.texto_conciliar(HOJE, automatico=True)
         self.assertNotIn("BUS SERVICOS", txt)
-        no_dia = self.db.con.execute("SELECT COUNT(*) FROM gastos WHERE vr = 0 AND valor = 285.83").fetchone()[0]
+        no_dia = self.db.con.execute("SELECT COUNT(*) FROM gastos WHERE vr = 0 AND valor = 250.40").fetchone()[0]
         self.assertEqual(no_dia, 0)
         self.assertIn("IFOOD", txt)                                     # o resto segue normal
 
     def test_previsto_pequeno_pega_o_valor_mais_perto(self):
-        # caso real (17/12): o aviso do boné (26,26) foi levado por um 99Food de 28,62
+        # o aviso do boné não pode ser levado por outra compra de valor parecido
         self.fin.ignorar(["previsto", "26,26", "boné"], HOJE)
         self.trs += [Transacao("food", date(2026, 11, 4), "99FOOD", 28.62, "cartao", "itau", ""),
                      Transacao("bone", date(2026, 11, 5), "PG *LOJA ABC 01/03", 26.27, "cartao", "itau", "")]
@@ -202,6 +202,64 @@ class TestFluxo(unittest.TestCase):
         self.trs.append(Transacao("food", date(2026, 11, 4), "99FOOD", 28.62, "cartao", "itau", ""))
         self.assertNotIn("ficou fora do dia", self.fin.texto_conciliar(HOJE, automatico=True))
         self.assertEqual(len(self.fin._previstos()), 1)                 # o aviso segue esperando
+
+    def _numeros_citados(self, txt):
+        return {int(x) for c in re.findall(r"/(?:lancar|ignorar)(?: desfazer)? ([\d ]+)", txt) for x in c.split()}
+
+    def test_conciliar_com_um_item_mostra_so_o_numero_dele(self):
+        self.fin.ignorar(["todos"], HOJE)   # gasta os primeiros números: o próximo item não é o 1
+        self.trs.append(Transacao("n", date(2026, 11, 5), "PADARIA", 12.0, "cartao", "itau", ""))
+        txt = self.fin.texto_conciliar(HOJE)
+        n = self.db.bancarios_estado(["n"])["n"][0]
+        self.assertGreater(n, 1)
+        self.assertIn(f"Foi gasto? `/lancar {n}`", txt)
+        self.assertIn(f"Não é para contar? `/ignorar {n}`", txt)
+        self.assertEqual(self._numeros_citados(txt), {n})
+        self.assertNotIn("todos", txt)
+        self.assertIn("eu lanço sozinho às 20h.", txt)
+
+    def test_conciliar_com_varios_diz_o_que_acontece_com_cada_um(self):
+        self.trs += [Transacao("nova", date(2026, 11, 5), "LOJA 01/10", 50.0, "cartao", "itau", ""),
+                     Transacao("velha", date(2026, 11, 5), "LOJA 03/10", 60.0, "cartao", "itau", "")]
+        txt = self.fin.texto_conciliar(HOJE)
+        n = {k: v[0] for k, v in self.db.bancarios_estado(["a", "b", "nova", "velha"]).items()}
+        self.assertIn("/lancar todos", txt)
+        self.assertLessEqual(self._numeros_citados(txt), set(n.values()))
+        self.assertIn(f"lanço sozinho às 20h ({n['a']}, {n['b']})", txt)
+        self.assertIn(f"espero você decidir ({n['nova']})", txt)
+        self.assertIn(f"deixo de fora ({n['velha']})", txt)
+        # e às 20h é isso mesmo que acontece
+        auto = self.fin.texto_conciliar(HOJE, automatico=True)
+        est = {k: v[1] for k, v in self.db.bancarios_estado(list(n)).items()}
+        self.assertEqual(est, {"a": "lancado", "b": "lancado", "nova": "pendente", "velha": "ignorado"})
+        self.assertIn(f"Compra nova? `/lancar {n['nova']}`", auto)
+        self.assertIn(f"/ignorar desfazer {n['velha']}", auto)
+        self.assertEqual(self._numeros_citados(auto), {n["nova"], n["velha"]})
+        # o que já foi avisado não é mais lançado sozinho, e o texto não promete isso
+        self.assertIn("Não lanço sozinho, espero você decidir.", self.fin.texto_conciliar(HOJE))
+
+    def test_aviso_das_20h_ensina_a_apagar_com_o_numero_certo(self):
+        self.fin.registrar("10 cafe", HOJE)
+        txt = self.fin.texto_conciliar(HOJE, automatico=True)
+        gid = int(re.search(r"/apagar (\d+)`", txt)[1])
+        self.assertIn(f"• #{gid} ", txt)
+        self.assertIn("Pix enviado Joao", self.fin.apagar([str(gid)]))
+        self.assertNotIn("Joao", self.fin.texto_conciliar(HOJE))   # apagado não volta
+        self.assertIn("Tudo que o banco registrou", self.fin.texto_conciliar(HOJE))
+
+    def test_lancar_e_ignorar_dizem_como_voltar_atras(self):
+        self.fin.texto_conciliar(HOJE)
+        n = {k: v[0] for k, v in self.db.bancarios_estado(["a", "b"]).items()}
+        self.assertRegex(self.fin.lancar([str(n["a"])], HOJE), r"Não era para contar\? `/apagar \d+`")
+        self.assertIn(f"/ignorar desfazer {n['b']}", self.fin.ignorar([str(n["b"])], HOJE))
+        self.assertIn("Nada pendente", self.fin.ignorar(["todos"], HOJE))
+
+    def test_inicio_no_mesmo_dia_conta_o_gasto_do_dia_e_nao_busca_os_anteriores(self):
+        """O que o README diz em "Contou duas vezes?"."""
+        self.fin.inicio(["1150"], date(2026, 11, 4))
+        txt = self.fin.texto_conciliar(HOJE)
+        self.assertIn("Joao", txt)       # mesmo dia do /inicio
+        self.assertNotIn("IFOOD", txt)   # véspera
 
     def test_sem_pluggy_configurada(self):
         self.fin.banco = None

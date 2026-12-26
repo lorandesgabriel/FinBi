@@ -81,7 +81,7 @@ def mesmo_valor(a: float, b: float) -> bool:
 
 def _mesmo_meio(cartao_gasto: str, t: Transacao) -> bool:
     """Gasto com cartão conhecido (Apple Pay: LATAM/Itaú, Nubank) só casa com cobrança desse cartão.
-    Caso real: um Pix de R$ 20 casou com uma compra de R$ 20,90 no cartão. Sem cartão: vale tudo."""
+    Senão um Pix de R$ 20 casa com uma compra de R$ 20,90 no cartão. Sem cartão: vale tudo."""
     c = (cartao_gasto or "").lower()
     if c in ("latam", "itau"):
         return t.origem == "cartao" and t.cartao in ("itau", "")
@@ -92,7 +92,7 @@ def _mesmo_meio(cartao_gasto: str, t: Transacao) -> bool:
 
 def _aceita(g: tuple, t_valor: float, dias: int) -> bool:
     """Valor exato (centavos) casa até `tolerancia_dias`; arredondado (até R$ 1) só no mesmo dia ou no seguinte.
-    Caso real (27→29/11): 99Food 7,99 casou com um gasto de 7,00 lançado dois dias depois."""
+    Senão uma compra de 7,99 casa com um gasto de 7,00 lançado dois dias depois."""
     v, receber = g[2], g[3]
     if abs(v + receber - t_valor) < 0.005 or abs(v - t_valor) < 0.005:
         return True

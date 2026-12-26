@@ -1364,7 +1364,9 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
     def apagar(self, args: list[str]) -> str:
         """/apagar 151 152: apaga gastos pelo número que aparece no /gastos."""
         if not args or not all(a.isdigit() for a in args):
-            return "Diga quais: `/apagar 151` (o número aparece no /gastos)."
+            ultimo = self.db.ultimo_gasto()
+            return (f"Diga quais: `/apagar {ultimo}` apaga o último. O número de cada um aparece no /gastos." if ultimo
+                    else "Nenhum gasto para apagar.")
         return "\n".join(self.desfazer(int(a)) for a in args)
 
     def corrigir(self, args: list[str], hoje: date) -> str:
@@ -1372,8 +1374,11 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
         já lançados. A categoria fica aprendida: a mesma loja já entra certa da próxima vez."""
         ids = [int(a) for a in args[:-1] if a.isdigit()]
         if len(args) < 2 or len(ids) != len(args) - 1:
-            return ("Use `/corrigir 147 va` (ou `vr`, `dia`) para mudar de onde saiu, ou `/corrigir 149 rolê` "
-                    "para mudar a categoria. O número aparece no /gastos.")
+            n = self.db.ultimo_gasto()
+            if not n:
+                return "Nenhum gasto para corrigir."
+            return (f"Use `/corrigir {n} va` (ou `vr`, `dia`) para mudar de onde saiu, ou `/corrigir {n} rolê` "
+                    "para mudar a categoria. O número de cada gasto aparece no /gastos.")
         alvo = _sem_acento(args[-1])
         carteira = {"dia": 0, "vr": 1, "va": 2}.get(alvo)
         categoria = next((c for c in [*e.CATEGORIAS, "Outros"] if _sem_acento(c) == alvo), None)
@@ -1483,6 +1488,7 @@ Errou? Mande `desfazer`.
 São só essas três coisas no dia a dia. O resto está em /ajuda."""
 
 COMECAR = """*Antes de começar:* quanto você tem livre até o próximo salário, já separando as contas que faltam pagar?
+Conte como se hoje você ainda não tivesse gastado nada: os gastos de hoje entram depois.
 Se for R$ 1.200, mande `/inicio 1200`.
 (Se o salário acabou de cair, não precisa.)"""
 

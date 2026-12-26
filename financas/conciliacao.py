@@ -116,7 +116,7 @@ class Conciliacao:
                           and t.data >= desde and _perto_do_previsto(t.valor, p["valor"])]
             if not candidatos:
                 continue
-            # o valor mais perto ganha (em 17/12 um 99Food de 28,62 levou o aviso do boné de 26,26)
+            # o valor mais perto ganha, senão uma compra parecida leva o aviso da outra
             t = min(candidatos, key=lambda x: (abs(x.valor - p["valor"]), (x.data - desde).days))
             n = estados[t.pid][0]
             self.db.set_bancario(n, "ignorado")
@@ -174,8 +174,45 @@ class Conciliacao:
         if boletos:
             linhas += ["", f"📄 {len(boletos)} boleto(s) ({e.brl(sum(t.valor for _, t, _ in boletos))}) "
                            "tratados como fixos, fora da lista."]
-        linhas += ["", "`/lancar 1 3` · `/lancar todos` · `/ignorar 2` · `/real` para o panorama", _selo_banco(self.banco)]
+        linhas += ["", self._o_que_responder(mostrar), "", _selo_banco(self.banco)]
         return "\n".join(linhas).strip()
+
+    @staticmethod
+    def _o_que_responder(itens: list[tuple]) -> str:
+        """Rodapé do /conciliar, só com números que estão na lista, e o que a rotina das 20h fará com cada um
+        (a mesma regra do `_lancar_automatico`)."""
+        ns = [n for n, _, _ in itens]
+        if len(ns) == 1:
+            linhas = [f"Foi gasto? `/lancar {ns[0]}`", f"Não é para contar? `/ignorar {ns[0]}`"]
+        else:
+            linhas = ["Foram todos gastos? `/lancar todos`", f"Só alguns? `/lancar {ns[0]}` (mais de um: separe com espaço)",
+                      f"Algum não é para contar? `/ignorar {ns[-1]}`"]
+        sozinho, fora, decide = [], [], []
+        for n, t, avisado in itens:
+            destino = (decide if avisado else fora if parcela_em_andamento(t.descricao)
+                       else decide if PARCELADO.search(t.descricao) else sozinho)
+            destino.append(n)
+        def quais(x: list[int]) -> str:
+            return "" if len(x) == len(ns) else f" ({', '.join(map(str, x))})"
+        linhas.append("")
+        if sozinho:
+            linhas.append(f"Sem resposta, eu lanço sozinho às 20h{quais(sozinho)}.")
+        if decide:
+            linhas.append(f"Não lanço sozinho, espero você decidir{quais(decide)}.")
+        if fora:
+            linhas.append(f"Parcela de compra antiga: às 20h eu deixo de fora{quais(fora)}, porque já devia estar no plano.")
+        return "\n".join(linhas)
+
+    def _ids_dos_gastos(self, ns: list[int]) -> list[int]:
+        """Números do /gastos (os que o /apagar usa) dos itens do banco já lançados."""
+        achados = (self.db.con.execute("SELECT gasto_id FROM bancarios WHERE n = ?", (n,)).fetchone() for n in ns)
+        return [a[0] for a in achados if a and a[0]]
+
+    def _como_apagar(self, ns: list[int]) -> str:
+        ids = self._ids_dos_gastos(ns)
+        if len(ids) == 1:
+            return f"Não era para contar? `/apagar {ids[0]}`"
+        return f"Algum não era para contar? Mande /apagar e o número dele, assim: `/apagar {ids[-1]}`" if ids else ""
 
     def _aviso_parado(self) -> str:
         """Rotina das 20h: avisa uma vez quando o MeuPluggy está parado há mais de 30 h.
@@ -210,20 +247,25 @@ class Conciliacao:
         if auto:
             linhas += [f"🏦 *Conciliei {len(auto)} do banco* ({e.brl(sum(t.valor for _, t in auto))}), "
                        "já lançados:", ""]
-            linhas += [f"• {_d(t.data)} · {e.brl(t.valor)} · {t.descricao[:32]}" for _, t in auto]
+            linhas += [f"• #{gid} {_d(t.data)} · {e.brl(t.valor)} · {t.descricao[:32]}"
+                       for gid, (_, t) in zip(self._ids_dos_gastos([n for n, _ in auto]), auto)]
             _, s = self.situacao(hoje)
-            linhas += ["", f"Hoje: {e.brl(s.disponivel)}"]
+            linhas += ["", self._como_apagar([n for n, _ in auto]), f"Hoje: {e.brl(s.disponivel)}"]
         if andamento:
             if linhas:
                 linhas.append("")
             linhas.append(f"🗂 {len(andamento)} parcela(s) em andamento ignoradas (já no plano): "
                           f"{e.brl(sum(t.valor for _, t in andamento))}")
+            linhas += [f"• {_linha(n, t)}" for n, t in andamento]
+            n = andamento[-1][0]
+            linhas.append(f"Não estava no plano? `/ignorar desfazer {n}` e depois `/lancar {n}`")
         if manual:
             if linhas:
                 linhas.append("")
             linhas.append(f"⚠️ {len(manual)} parcelado(s) novo(s) deixei para você (1ª parcela ou sem número):")
             linhas += [_linha(n, t) for n, t in manual]
-            linhas.append("Ainda fora do valor do dia: falta decidir se é compra nova ou se já está no plano.")
+            n = manual[0][0]
+            linhas.append(f"Ainda fora do valor do dia. Compra nova? `/lancar {n}` · Já está no plano? `/ignorar {n}`")
         if boletos:
             linhas += ["", f"📄 {len(boletos)} boleto(s) ({e.brl(sum(t.valor for _, t, _ in boletos))}) "
                            "tratados como fixos."]
@@ -242,7 +284,9 @@ class Conciliacao:
             return [(n, t) for n, t, _ in pend], None
         nums = self._numeros(args)
         if not nums:
-            return [], "Diga quais: `/lancar 1 3` ou `/lancar todos` (números de /conciliar)."
+            if not pend:
+                return [], None
+            return [], f"Diga quais: `/lancar {pend[0][0]}` ou `/lancar todos`. Os números estão no /conciliar."
         validos = {n: t for n, t, _ in pend}
         faltam = [n for n in nums if n not in validos]
         if faltam:
@@ -265,10 +309,12 @@ class Conciliacao:
                                                             t.cartao, t.data))]
         if not alvos:  # já tinham sido lançados (ex.: duas mensagens seguidas)
             return "Nada pendente para lançar."
+        desfaz = self._como_apagar([n for n, _ in alvos])
         _, s = self.situacao(hoje)
         total = sum(t.valor for _, t in alvos)
         return (f"✅ {len(alvos)} lançado(s) do banco: {e.brl(total)}\n"
-                f"Hoje: {e.brl(s.disponivel)}" + ("" if s.disponivel >= 0 else " (sai dos próximos dias)"))
+                f"Hoje: {e.brl(s.disponivel)}" + ("" if s.disponivel >= 0 else " (sai dos próximos dias)")
+                + (f"\n{desfaz}" if desfaz else ""))
 
     def ignorar(self, args: list[str], hoje: date) -> str:
         if self.banco is None:
@@ -283,16 +329,19 @@ class Conciliacao:
             return f"⚠️ Não consegui ler o banco: {ex}."
         if erro:
             return erro.replace("/lancar", "/ignorar")
+        if not alvos:
+            return "Nada pendente para ignorar."
         for n, _ in alvos:
             self.db.set_bancario(n, "ignorado")
-        return f"🙈 {len(alvos)} ignorado(s): não aparecem mais em /conciliar."
+        return (f"🙈 {len(alvos)} ignorado(s): não aparecem mais em /conciliar.\n"
+                f"Mudou de ideia? `/ignorar desfazer {' '.join(str(n) for n, _ in alvos)}`")
 
     def _desfazer_ignorar(self, args: list[str]) -> str:
         """/ignorar desfazer 338: o item ignorado por engano volta a ser pendente (e aparece no /conciliar).
         Fixo de [conciliacao].ignorar volta a ser ignorado sozinho na próxima leitura."""
         nums = self._numeros(args)
         if not nums:
-            return "Diga quais: `/ignorar desfazer 338`."
+            return "Diga qual: /ignorar desfazer e o número que apareceu quando você ignorou."
         voltaram = [n for n in nums if self.db.con.execute(
             "SELECT 1 FROM bancarios WHERE n = ? AND estado = 'ignorado'", (n,)).fetchone()]
         for n in voltaram:
