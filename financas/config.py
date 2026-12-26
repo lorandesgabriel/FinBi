@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 
 from .apartamento import MetaApe
-from .engine import DIAS_SEMANA, Config, Parcela, Seguranca, usar_categorias_extras
+from .engine import DIAS_SEMANA, Antes, Config, Parcela, Seguranca, usar_categorias_extras
 from .milhas import ConfigMilhas
 
 
@@ -107,6 +107,8 @@ def carregar(caminho: str | Path) -> tuple[Config, Extras]:
         iguais=[(_data(a), _data(b)) for a, b in raw["pesos"].get("iguais", [])],
         carrego=min(1.0, max(0.0, float(raw.get("carrego", {}).get("percentual", 1.0)))),
         fixos_mudancas=[(_data(m["desde"]), m["nome"], float(m["antes"])) for m in raw.get("fixos_mudancas", [])],
+        antes=[Antes(_data(a["ate"]), float(a["renda"]), float(a["poupanca"]),
+                     {k: float(v) for k, v in a["fixos"].items()}) for a in raw.get("antes", [])],
     )
 
     ex = Extras(vr=float(raw.get("vr", 0)), va=float(raw.get("va", 0)),

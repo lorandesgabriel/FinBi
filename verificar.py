@@ -14,11 +14,11 @@ from pathlib import Path
 
 BASE = Path(__file__).parent
 ERRO, AVISO, OK = "❌", "⚠️", "✅"
-PYTHON = r".venv\Scripts\python.exe" if sys.platform == "win32" else ".venv/bin/python"  # como chamar na mensagem
+INSTALADOR = "instalar.bat" if sys.platform == "win32" else "instalar.py"
 OBRIGATORIAS = ("dia_pagamento", "renda", "fixos", "pesos")
 SECOES = {"fixos", "fixos_mudancas", "pesos", "imprevistos", "carrego", "arrocho", "alerta", "seguranca", "espelho",
           "plr", "apartamento", "conciliacao", "pluggy", "milhas", "categorias", "lembretes", "ferias", "parcelas",
-          "satelite"}
+          "satelite", "antes"}
 
 
 def ler_env(caminho: Path) -> dict[str, str]:
@@ -55,7 +55,7 @@ def checar_env(base: Path = BASE) -> list[tuple[str, str]]:
     chat = env.get("CHAT_ID", "")
     if not chat:
         r.append((AVISO, "CHAT_ID vazio: depois do deploy, mande 'oi' ao bot. Ele responde o seu número; "
-                         "coloque no .env e rode o deploy de novo."))
+                         f"abra o {INSTALADOR} de novo e cole o número."))
     elif not re.fullmatch(r"-?\d+", chat):
         r.append((ERRO, "CHAT_ID: tem de ser só números (não é o seu @usuario)."))
     pluggy = [k for k in ("PLUGGY_CLIENT_ID", "PLUGGY_CLIENT_SECRET", "PLUGGY_ITEM_IDS") if env.get(k)]
@@ -117,12 +117,18 @@ def checar_config(base: Path = BASE, hoje: date | None = None) -> list[tuple[str
         return r + [(ERRO, f"config.toml: há um valor no formato errado ({erro}). Números sem aspas; "
                            "datas como 2027-01-31.")]
     if p.livre <= 0:
-        return r + [(ERRO, f"As contas não fecham: sobra {e.brl(p.livre)} por mês depois dos fixos. "
-                           "Confira a renda e os [fixos].")]
+        return r + [(ERRO, f"As contas não fecham: sobra {e.brl(p.livre)} por mês para gastar. "
+                           "Confira o salário (renda), as contas ([fixos]) e quanto quer guardar (poupanca).")]
     cota = {d.weekday(): e.cota(cfg, p, d) for d in p.dias()}
+    linhas = [("  Salário", cfg.renda, ""), ("− Contas fixas", cfg.total_fixos_em(seguinte), "")]
+    if p.parcelas:
+        linhas.append(("− Parcelas", p.parcelas, ""))
+    linhas.append(("− Guardar", cfg.poupanca_em(seguinte), "o bot só desconta; quem transfere é você"))
+    if p.imprevisto:
+        linhas.append(("− Imprevistos", p.imprevisto, f"multa, conserto… até juntar {e.brl(ex.imprevisto_meta)}"))
+    linhas.append(("= Para gastar", p.livre, ""))
     r.append((OK, "config.toml lido. Confira se faz sentido, num mês inteiro:\n"
-                  f"   Salário {e.brl(cfg.renda)} − fixos {e.brl(cfg.total_fixos_em(seguinte))} − parcelas e reservas "
-                  f"{e.brl(cfg.renda - cfg.total_fixos_em(seguinte) - p.livre)} = {e.brl(p.livre)} para gastar\n"
+                  + "".join(f"   {n:<15}{e.brl(v):>13}{f'  ({nota})' if nota else ''}\n" for n, v, nota in linhas) +
                   f"   Dá uns {e.brl(cota[1])} numa terça e {e.brl(cota[5])} num sábado."))
     exemplo = base / "config.exemplo.toml"
     if exemplo.exists():
@@ -177,7 +183,7 @@ def main() -> None:
         mostrar(online)
     if tem_erro(env + cfg + online):
         sys.exit("\nCorrija os itens com ❌ e rode de novo.")
-    print(f"\n👍 Tudo certo. Próximo passo: {PYTHON} deploy_pa.py")
+    print(f"\n👍 Tudo certo. Para enviar ao bot, abra o {INSTALADOR} e escolha Colocar no ar.")
 
 
 if __name__ == "__main__":

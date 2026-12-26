@@ -46,5 +46,5 @@ if __name__ == "__main__":
             print(f">> {msg}\n{enviar(msg)}\n")
         except urllib.error.HTTPError as erro:
             dica = (" O site pode ter vencido (PythonAnywhere grátis vence todo mês): na aba Web do "
-                    "PythonAnywhere, clique em 'Run until 1 month from today'; depois, rode o deploy.") if erro.code == 404 else ""
+                    "PythonAnywhere, clique em 'Run until 1 month from today'; depois, abra o instalar.bat e escolha Colocar no ar.") if erro.code == 404 else ""
             sys.exit(f"A nuvem respondeu {erro.code}.{dica}")

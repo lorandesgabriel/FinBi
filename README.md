@@ -43,8 +43,14 @@ Leva uns 30 minutos e não precisa saber programar. Pelo caminho, você cria dua
 
 ### 1. Baixar
 
-1. Instale o [Python](https://www.python.org/downloads/) (3.11 ou mais novo). Na primeira tela, marque
-   **Add python.exe to PATH**.
+1. Instale o [Python](https://www.python.org/downloads/) (3.11 ou mais novo). O instalador atual abre uma janela
+   preta com perguntas em inglês. Responda **y** (sim) e aperte Enter em cada uma:
+   - *long paths* (caminhos longos): **y**. O Windows pede permissão de administrador; vale depois de reiniciar, mas
+     não precisa reiniciar agora;
+   - *add … directory to your PATH* (achar o Python pelo nome): **y**;
+   - *install CPython now* (instalar o Python em si): **y**. É a mais importante.
+
+   Se aparecer o instalador antigo, com botões, marque **Add python.exe to PATH** e clique em **Install Now**.
 2. Aqui no GitHub: botão verde **Code → Download ZIP**.
 3. Clique com o botão direito no ZIP → **Extrair tudo**. Não abra os arquivos de dentro do ZIP.
 
@@ -63,7 +69,10 @@ Ele explica cada passo, confere se deu certo e coloca o bot no ar:
 
 1. **Telegram:** você cria o bot com o @BotFather e cola o token.
 2. **PythonAnywhere:** você cria a conta e cola o usuário e o API token.
-3. **Seus números:** salário, dia do pagamento, contas fixas e vales.
+3. **Seus números:** salário, dia do pagamento, contas fixas, quanto quer guardar por mês e vales.
+
+**Sobre guardar:** o bot não mexe no seu dinheiro. Se você disser R$ 300, ele só tira R$ 300 do que mostra para gastar; quem
+transfere para a poupança é você. Os **imprevistos** (R$ 100 por mês) são outra coisa: um fundo para multa ou conserto.
 
 Errou ou fechou a janela? Abra de novo: ele continua de onde parou. As senhas ficam só no arquivo `.env`, no seu computador.
 
@@ -91,21 +100,31 @@ faltam pagar). Depois é só:
 No plano grátis, o site do PythonAnywhere **desliga depois de um mês** se ninguém renovar. O bot avisa antes. Para renovar:
 
 1. Entre no PythonAnywhere → aba **Web** → **Run until 1 month from today**.
-2. Rode o deploy de novo (veja abaixo), para o bot saber a nova data.
+2. Abra o `instalar.bat` e escolha **Colocar no ar**, para o bot saber a nova data.
 
 Se esquecer e o site vencer, renove do mesmo jeito e confira no cron-job.org se a tarefa continua ativa.
 
 ### Mudar alguma coisa depois
 
-Salário novo, conta nova? Abra o `config.toml` no Bloco de Notas, mude o valor e salve. Depois, na pasta do bot, clique com
-o botão direito → **Abrir no Terminal** e rode:
+Abra o **`instalar.bat`** de novo. Com o bot já configurado, ele mostra um menu:
 
-```powershell
-.venv\Scripts\python.exe deploy_pa.py
-```
+1. **Mudar salário, contas ou quanto guardar.** Enter mantém o que já está. Os meses que já fecharam não são recalculados.
+2. **Ligar o banco** (opcional, [explicado abaixo](#ler-o-extrato-do-banco-pluggy--meupluggy)).
+3. **Colocar no ar.** Envia as mudanças. Sem isso, o bot continua com os números antigos.
 
-Ele confere os arquivos antes e, se houver erro, diz a linha e não envia nada. Para só conferir, use `verificar.py` no lugar
-de `deploy_pa.py`. No Mac/Linux, troque `.venv\Scripts\python.exe` por `.venv/bin/python`.
+Usou `/inicio` neste mês? Mande de novo depois de mudar os números, com o que você tem livre agora.
+
+O resto (vales, peso do fim de semana, parcelas, lembretes) fica no `config.toml`: abra no Bloco de Notas, mude, salve e escolha
+**Colocar no ar**. Se houver erro, ele diz a linha e não envia nada.
+
+### Atualizar para uma versão nova
+
+Seus gastos ficam na nuvem e não são apagados.
+
+1. Baixe o ZIP novo e extraia numa **pasta nova**. Não apague a antiga ainda.
+2. Copie da pasta antiga para a nova só estes dois arquivos: **`.env`** e **`config.toml`**.
+3. Abra o `instalar.bat` da pasta nova. Ele deve dizer "O seu bot já está configurado": escolha **Colocar no ar**.
+4. Mande `hoje` ao bot. Se os números estiverem certos, pode apagar a pasta antiga.
 
 ## Instalar com ajuda de uma IA
 
@@ -121,10 +140,10 @@ um chat, anexe os arquivos `README.md` e `AGENTS.md`. Aí cole:
 
 | O que acontece | O que fazer |
 |---|---|
-| O bot não responde | Rode o `verificar.py`. Se estiver tudo certo, veja se o site venceu (passo 5) |
-| Ele responde "Seu CHAT_ID é…" | Coloque o número em `CHAT_ID=` no arquivo `.env` e rode o deploy de novo |
+| O bot não responde | Veja se o site venceu (passo 5). Depois, abra o `instalar.bat` e escolha **Colocar no ar** |
+| Ele responde "Seu CHAT_ID é…" | Copie o número, abra o `instalar.bat` de novo, cole quando ele pedir e coloque no ar |
 | O bom dia não chega | Confira no cron-job.org se a tarefa está ativa e a cada 15 minutos |
-| Mudei o `config.toml` e nada mudou | Falta rodar o deploy |
+| Mudei os números e nada mudou | Falta **Colocar no ar**, no `instalar.bat`. Se já fez, mande `/inicio` de novo |
 | O valor do dia parece errado | Mande `/inicio` com o que você tem livre hoje |
 
 ---
@@ -133,24 +152,36 @@ um chat, anexe os arquivos `README.md` e `AGENTS.md`. Aí cole:
 
 ### Ler o extrato do banco (Pluggy + MeuPluggy)
 
-O bot pode ler (só ler, nunca mexer) as transações do seu banco pelo Open Finance. Com isso ele mostra
-o que você gastou e não lançou (`/conciliar`), lança sozinho às 20h, acha o depósito do salário e lê a fatura
-do cartão.
+O bot pode ler (só ler, nunca mexer) as transações do seu banco pelo Open Finance. Às 20h ele lança o que você esqueceu, e
+também acha o depósito do salário. Para ver na hora, mande `/conciliar`.
 
-1. Crie uma conta em [meu.pluggy.ai](https://meu.pluggy.ai) e conecte o seu banco (é o Open Finance oficial:
-   você autoriza no app do banco).
-2. Crie uma conta em [dashboard.pluggy.ai](https://dashboard.pluggy.ai). Use a aplicação de demonstração
-   (**Demo**): copie o **Client ID** e o **Client Secret** para o `.env` (`PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET`).
-3. Ainda no dashboard, em **Demo → Conectar Conta**, escolha o conector **MeuPluggy** e faça login com a
-   conta do passo 1. Cada banco conectado vira um **Item ID**: copie e cole em `PLUGGY_ITEM_IDS`
-   (separados por vírgula). O id que aparece no endereço do meu.pluggy.ai **não** serve.
-4. Rode o deploy de novo e mande `/conciliar`.
+1. Crie uma conta em [meu.pluggy.ai](https://meu.pluggy.ai) e conecte o seu banco (você autoriza no app do banco).
+2. Crie uma conta em [dashboard.pluggy.ai](https://dashboard.pluggy.ai) e abra a aplicação de demonstração (**Demo**). Lá estão
+   o **Client ID** e o **Client Secret**.
+3. Ainda no dashboard: **Demo → Conectar Conta → MeuPluggy**, e entre com a conta do passo 1. Aparece o **Item ID**.
+   Tem de ser esse: o código que aparece no endereço do meu.pluggy.ai **não** serve.
+4. Abra o `instalar.bat`, escolha **Ligar o banco** e cole os três. Ele testa na hora e diz se funcionou. Depois, **Colocar no ar**.
 
-   (No `.env`, tire o `# ` do começo das três linhas `PLUGGY_`, se houver.)
+**"Você tem 15 dias restantes no seu trial".** O dashboard mostra isso e um botão "Falar com Vendas". Você não precisa pagar nem
+falar com ninguém para instalar. Numa conta usada com este bot, o trial acabou no começo de novembro de 2026 e a leitura
+continuava funcionando no fim de dezembro. É o que observamos, não uma garantia da Pluggy. Por segurança, conecte o banco antes
+de o trial acabar e não desconecte depois.
 
-Dicas: o MeuPluggy atualiza sozinho, com até um dia de atraso (não dá para forçar). Coisas que já estão em
-`[fixos]` (aluguel, academia) vão na lista `[conciliacao].ignorar` do `config.toml`. A autorização do banco
-vence (normalmente em 12 meses): ponha a data em `[pluggy] vence` e o bot avisa antes.
+**O que ele olha.** Só o que **sai** da conta e do cartão, mais o depósito do salário. Ele não usa o seu saldo, então dinheiro
+parado na poupança não entra na conta. Outro banco só precisa ser ligado se você paga coisas por ele.
+
+**O que pode entrar errado:**
+
+- **Transferência para uma conta sua.** Normalmente é ignorada, mas às vezes a Pluggy não reconhece que a conta é sua e ela
+  aparece como gasto.
+- **Conta fixa** (aluguel, academia) paga por esse banco: já foi descontada do mês e pode aparecer de novo como gasto.
+
+Nos dois casos, mande `/desfazer` logo em seguida, que apaga o último lançamento. Se já lançou outra coisa depois, veja o número em
+`/gastos` e mande `/apagar 12`. Ele não lança de novo. Para nunca perguntar sobre uma conta fixa, ponha um trecho do nome que
+aparece no extrato em `ignorar`, na seção `[conciliacao]` do `config.toml`.
+
+O extrato chega sozinho, com até um dia de atraso (não dá para forçar). A autorização do banco vence, normalmente em 12 meses:
+ponha a data em `[pluggy] vence`, no `config.toml`, e o bot avisa antes.
 
 ### Lançar compras do Apple Pay sozinho (iPhone)
 
@@ -159,7 +190,7 @@ vence (normalmente em 12 meses): ponha a data em `[pluggy] vence` e o bot avisa 
 2. Ação **Obter Conteúdo do URL**:
    - URL: `https://SEU_USUARIO.pythonanywhere.com/atalho/registrar`
    - Método: **POST**
-   - Cabeçalho: `X-Token` = o valor de `TASKS_TOKEN` do seu `.env` (criado pelo deploy)
+   - Cabeçalho: `X-Token` = o valor de `TASKS_TOKEN` do seu `.env` (criado quando você coloca no ar)
    - Corpo da solicitação: **JSON**, com os campos `valor` (Valor da transação), `comercio` (Comerciante)
      e, se quiser, `cartao` (Nome do cartão).
 3. Faça uma compra por aproximação: o bot responde com "📲 Apple Pay".
@@ -174,7 +205,7 @@ Só o Apple Pay é automático: Pix, débito e cartão físico você manda à m�
 .venv\Scripts\python.exe bot.py
 ```
 
-Roda o bot no seu computador enquanto a janela estiver aberta. **Use só antes do primeiro deploy**:
+Roda o bot no seu computador enquanto a janela estiver aberta. **Use só antes de colocar no ar pela primeira vez**:
 depois que o webhook está ligado, abrir o `bot.py` tira o bot da nuvem do ar.
 
 ### Usar os comandos pelo computador
@@ -192,7 +223,7 @@ Para baixar uma cópia dos seus dados da nuvem: `.venv\Scripts\python.exe deploy
 ## Como o dinheiro é dividido
 
 - **Ciclo** = de um salário ao outro (dia do pagamento até a véspera do seguinte; se cair no fim de semana, vale a sexta anterior).
-- **Livre do ciclo** = renda − fixos − parcelas − fundo de imprevistos − poupança (se houver) − devolução de estouros antigos.
+- **Livre do ciclo** = renda − fixos − parcelas − fundo de imprevistos − o que você quer guardar − devolução de estouros antigos.
 - O livre é dividido pelos dias com os **pesos** de cada dia da semana.
 - **Sobrou na semana?** Uma parte (`[carrego] percentual`) segue para a semana seguinte; o resto fica "a alocar" e você decide com `/alocar`.
 - **Estourou o ciclo?** A diferença é devolvida em partes nos próximos ciclos (`[arrocho] ciclos`), sem cheque especial.
@@ -203,7 +234,7 @@ Para baixar uma cópia dos seus dados da nuvem: `.venv\Scripts\python.exe deploy
 
 | Arquivo | Para quê |
 |---|---|
-| `instalar.bat`, `instalar.py` | O instalador |
+| `instalar.bat`, `instalar.py` | O instalador e o menu de mudanças |
 | `verificar.py` | Confere o seu `config.toml` e o seu `.env` |
 | `AGENTS.md` | Guia para uma IA te ajudar |
 | `config.exemplo.toml` | Modelo do seu `config.toml`, com explicação de cada campo |
@@ -217,10 +248,10 @@ Para baixar uma cópia dos seus dados da nuvem: `.venv\Scripts\python.exe deploy
 ## Segurança e privacidade
 
 - Seus segredos ficam no `.env` e os seus números no `config.toml`, os dois fora do git.
-- O bot só responde ao seu `CHAT_ID`; o webhook e o cron usam senhas aleatórias criadas no deploy.
+- O bot só responde ao seu `CHAT_ID`; o webhook e o cron usam senhas aleatórias, criadas quando você coloca no ar.
 - A Pluggy só tem permissão de leitura: o bot não faz Pix nem pagamento.
 - Se algum token vazar (ex.: você colou num chat), troque: `/revoke` no BotFather, novo token da API no
-  PythonAnywhere, apague `WEBHOOK_SECRET` e `TASKS_TOKEN` do `.env` e rode o deploy (atualize a URL no cron-job.org
+  PythonAnywhere, apague `WEBHOOK_SECRET` e `TASKS_TOKEN` do `.env` e coloque no ar de novo (atualize a URL no cron-job.org
   e o `X-Token` do atalho).
 
 ## Licença

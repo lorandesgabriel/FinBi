@@ -17,7 +17,8 @@ O passo a passo completo está no [README.md](README.md).
 
 ## Passo a passo
 
-1. **Python 3.11 ou mais novo.** Confira com `python --version` (ou `py -3 --version`).
+1. **Python 3.11 ou mais novo.** Confira com `py -3 --version` (ou `python --version`). O instalador atual do Windows faz
+   perguntas no terminal: responda `y` a caminhos longos, PATH e instalar o CPython (README, passo 1).
 2. **Instalador.** No Windows, a pessoa dá dois cliques em `instalar.bat`. No Mac/Linux:
    `python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt && .venv/bin/python instalar.py`.
    Ele faz perguntas, inclusive os tokens: **quem responde é a pessoa, na janela dela**, não você.
@@ -30,9 +31,13 @@ O passo a passo completo está no [README.md](README.md).
 | Situação | O que fazer |
 |---|---|
 | Saber se os arquivos estão certos | `python verificar.py` (diz o que falta, sem mostrar segredos) |
-| Mudou o `config.toml` ou o `.env` | rodar `python deploy_pa.py` de novo; sem isso nada muda na nuvem |
-| O bot não responde | `python verificar.py`; site vencido no PythonAnywhere (aba Web); depois, deploy de novo |
-| Responde "Seu CHAT_ID é…" | pôr o número em `CHAT_ID=` no `.env` e rodar o deploy |
+| Mudar salário, contas ou quanto guardar | `instalar.bat` → 1. Não edite esses três à mão: o menu guarda os números antigos em `[[antes]]`, para os meses fechados não serem recalculados |
+| Ligar o banco (opcional) | `instalar.bat` → 2. Quem cola as chaves é a pessoa. O Item ID é o do dashboard (Demo → Conectar Conta → MeuPluggy) |
+| Mudou o `config.toml` ou o `.env` | `instalar.bat` → 3 (ou `python deploy_pa.py`); sem isso nada muda na nuvem |
+| Versão nova | pasta nova, copiar só `.env` e `config.toml`, `instalar.bat` → 3 (README, "Atualizar") |
+| Mudou os números e o mês não mudou | ela usou `/inicio` neste mês: mandar de novo |
+| O bot não responde | `python verificar.py`; site vencido no PythonAnywhere (aba Web); depois, `instalar.bat` → 3 |
+| Responde "Seu CHAT_ID é…" | abrir o `instalar.bat` de novo e colar o número quando ele pedir |
 | O bom dia não chega | a tarefa do cron-job.org está ativa? A cada 15 minutos? |
 | Site no ar, mas com erro | aba Web → Error log no PythonAnywhere. Leia só o trecho que ela mostrar |
 
@@ -40,8 +45,8 @@ Use sempre o Python do projeto: `.venv\Scripts\python.exe` no Windows, `.venv/bi
 
 ## `config.toml`
 
-São os números da pessoa: pode ajudar a editar. Pergunte só salário líquido, dia do pagamento, contas fixas, vales e
-quanto tem guardado. Número com ponto e sem milhar (`1500.50`), datas `2027-01-31`, sem `R$`. Não invente valores.
+São os números da pessoa: pode ajudar a editar. Pergunte só salário líquido, dia do pagamento, contas fixas,
+quanto quer guardar por mês, vales e quanto já tem guardado. O bot não move dinheiro. Número com ponto e sem milhar (`1500.50`), datas `2027-01-31`, sem `R$`. Não invente valores.
 As seções OPCIONAL ficam desligadas até ela pedir. Você não é consultor financeiro: explique as contas do bot,
 sem recomendar investimento.
 

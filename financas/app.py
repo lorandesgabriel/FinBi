@@ -92,6 +92,8 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
         if v := self.db.opcao(f"renda_ciclo:{c.inicio.isoformat()}"):
             return float(v)
         cb = self.cfg_base
+        if a := cb.antes_em(c):
+            return a.renda
         if cb.renda_desde and cb.renda_antes and c.inicio < cb.renda_desde:
             return cb.renda_antes
         return cb.renda
@@ -551,7 +553,7 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
         nos outros cartões sem render milha. /milhas 1200 grava o saldo do app do programa."""
         mc = self.ex.milhas
         if mc is None:
-            return "✈️ O controle de milhas é opcional e não está ligado. Para ligar, preencha a seção [milhas] do config.toml e rode o deploy."
+            return "✈️ O controle de milhas é opcional e não está ligado. Para ligar, preencha a seção [milhas] do config.toml, abra o instalar.bat e escolha Colocar no ar."
         if args:
             v = e.parse_valor(args[0])
             if v is None:
@@ -722,8 +724,8 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
                 f"− Fixos:         {e.brl(self.cfg.total_fixos_em(c))}",
                 f"− Parcelas:      {e.brl(p.parcelas)}",
             ]
-            if self.cfg.poupanca:
-                linhas.append(f"− Poupança:      {e.brl(self.cfg.poupanca)}")
+            if guardar := self.cfg.poupanca_em(p.ciclo):
+                linhas.append(f"− Guardar:       {e.brl(guardar)}")
         if p.imprevisto:
             linhas.append(f"− Imprevistos:   {e.brl(p.imprevisto)}")
         if p.arrocho:
@@ -873,7 +875,7 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
                 d = m0 - m1
                 n = f"{abs(d)} {'mês' if abs(d) == 1 else 'meses'}"
                 linhas.append(f"   {n} {'mais cedo' if d > 0 else 'mais tarde'}")
-        linhas += ["", "Para valer de verdade, mude os valores em `[apartamento]` no `config.toml` e rode o deploy."]
+        linhas += ["", "Para valer de verdade, mude os valores em `[apartamento]` no `config.toml`, abra o instalar.bat e escolha Colocar no ar."]
         return "\n".join(linhas)
 
     def texto_ape(self, hoje: date, args: list[str] | None = None) -> str:
@@ -1466,7 +1468,7 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
 
     def texto_fixos(self) -> str:
         linhas = ["🏠 *Gastos fixos*"] + [f"  {k.replace('_', ' ')}: {e.brl(v)}" for k, v in self.cfg.fixos.items()]
-        linhas += [f"  *Total: {e.brl(self.cfg.total_fixos)}*", "", "Para mudar, edite o config.toml no computador e rode o deploy de novo."]
+        linhas += [f"  *Total: {e.brl(self.cfg.total_fixos)}*", "", "Para mudar, abra o instalar.bat no computador e escolha Mudar salário, contas ou quanto guardar."]
         return "\n".join(linhas)
 
 

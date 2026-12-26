@@ -90,7 +90,7 @@ def _deploy() -> None:
     if r.ok and r.json().get("expiry"):
         env["SITE_EXPIRA"] = r.json()["expiry"][:10]
         dias = (date.fromisoformat(env["SITE_EXPIRA"]) - date.today()).days
-        aviso = "  ⚠️ RENOVE: aba Web → 'Run until 1 month from today' e rode o deploy de novo" if dias <= 7 else ""
+        aviso = "  ⚠️ RENOVE: aba Web → 'Run until 1 month from today' e, depois, repita este envio" if dias <= 7 else ""
         print(f"📅 Site válido até {env['SITE_EXPIRA']} ({dias} dias){aviso}")
     gravar_env(env)
 
@@ -156,7 +156,7 @@ def _deploy() -> None:
     (BASE / "CRON_URL.txt").write_text(cron + "\n", encoding="utf-8")
     print("\n🎉 O bot está no ar!")
     if not env.get("CHAT_ID"):
-        print("👉 Mande 'oi' ao bot: ele responde o seu número. Coloque em CHAT_ID= no .env e rode o deploy de novo.")
+        print(f"👉 Mande 'oi' ao bot: ele responde o seu número. Aí abra o {verificar.INSTALADOR} de novo e cole o número.")
     if not (r.ok and r.json().get("tick_ultimo")):
         print("👉 Falta ligar as mensagens automáticas (bom dia às 8h): em https://cron-job.org, crie uma tarefa a cada\n"
               "   15 minutos com o endereço que está no arquivo CRON_URL.txt. Esse endereço é secreto: não compartilhe.")

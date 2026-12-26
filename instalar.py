@@ -2,19 +2,22 @@
 
 Uso: dê dois cliques no instalar.bat (Windows) ou rode  python instalar.py
 Pode parar no meio (Ctrl+C) e rodar de novo: o que já foi respondido fica guardado.
+Com tudo pronto, abrir de novo mostra um menu: mudar os números, ligar o banco, colocar no ar.
 As senhas ficam só no arquivo .env, neste computador.
 """
 from __future__ import annotations
 
 import re
 import sys
-from datetime import date
+import tomllib
+from datetime import date, timedelta
 from pathlib import Path
 
 import requests
 
 import verificar
 from financas import engine as e
+from financas.pluggy import Pluggy, PluggyErro
 
 BASE = Path(__file__).parent
 
@@ -30,7 +33,7 @@ def montar_config(modelo: str, dados: dict, hoje: date) -> str:
 
     t = modelo
     t = troca(t, "dia_pagamento", dados["dia"])
-    for chave in ("renda", "vr", "va", "reserva", "custo_mensal"):
+    for chave in ("renda", "poupanca", "vr", "va", "reserva", "custo_mensal"):
         t = troca(t, chave, f"{dados[chave]:.2f}")
     fixos = "".join(f'"{nome}" = {valor:.2f}\n' for nome, valor in dados["fixos"].items())
     t, n = re.subn(r"(?ms)^\[fixos\]\n.*?\n(?=\s*(?:#|\[))", lambda m: "[fixos]\n" + fixos + "\n", t, count=1)
@@ -40,6 +43,48 @@ def montar_config(modelo: str, dados: dict, hoje: date) -> str:
     inicio = c.inicio if c.inicio == hoje else e.ciclo_seguinte(c, dados["dia"]).inicio
     t = troca(t, "desde", inicio.isoformat())
     return troca(t, "fgts_data", hoje.isoformat())
+
+
+def alterar_config(texto: str, renda: float, poupanca: float, fixos: dict[str, float], hoje: date) -> str:
+    """Muda só esses três no config.toml da pessoa; o resto (comentários, seções dela) fica como está.
+    Os números antigos vão para [[antes]]: os meses que já fecharam não são recalculados."""
+    velho = tomllib.loads(texto)
+    guardar = float(velho.get("poupanca", 0))
+    if (renda, poupanca, fixos) == (velho["renda"], guardar, velho["fixos"]):
+        return texto
+    linhas, secao, saida = texto.splitlines(), "", []
+    if "poupanca" not in velho:
+        i = next(i for i, l in enumerate(linhas) if re.match(r"renda\s*=", l))
+        linhas.insert(i + 1, "poupanca = 0.00")
+    for l in linhas:
+        if m := re.match(r"\s*\[+\s*([\w.]+)", l):
+            secao = m[1]
+            saida.append(l)
+            if secao == "fixos":
+                saida += [f'"{nome}" = {valor:.2f}' for nome, valor in fixos.items()]
+        elif secao == "fixos" and l.strip() and not l.lstrip().startswith("#"):
+            continue   # as contas antigas; as novas já entraram logo abaixo do título
+        elif not secao and (m := re.match(r"((renda|poupanca)\s*=\s*)[^\s#]+(.*)", l)):
+            saida.append(f"{m[1]}{renda if m[2] == 'renda' else poupanca:.2f}{m[3]}")
+        else:
+            saida.append(l)
+    novo = "\n".join(saida).rstrip() + "\n"
+    ate = e.ciclo_de(hoje, velho["dia_pagamento"]).inicio
+    if all(str(a["ate"]) != ate.isoformat() for a in velho.get("antes", [])):   # 2ª mudança no mês: já guardado
+        contas = ", ".join(f'"{n}" = {float(v):.2f}' for n, v in velho["fixos"].items())
+        novo += (f"\n# Gravado pelo instalador: números dos meses que começaram antes desta data. Não apague.\n"
+                 f"[[antes]]\nate = {ate.isoformat()}\nrenda = {float(velho['renda']):.2f}\n"
+                 f"poupanca = {guardar:.2f}\nfixos = {{ {contas} }}\n")
+    lido = tomllib.loads(novo)
+    if (lido["renda"], lido["poupanca"], lido["fixos"]) != (renda, poupanca, fixos):
+        raise ValueError("config.toml com formato inesperado")
+    return novo
+
+
+def ids_no_texto(texto: str) -> list[str]:
+    """Os Item IDs (8-4-4-4-12) dentro do que foi colado, sem repetir."""
+    achados = re.findall(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", texto.lower())
+    return list(dict.fromkeys(achados))
 
 
 def ler_conta(texto: str) -> tuple[str, float] | None:
@@ -66,7 +111,7 @@ def sim(texto: str) -> bool:
 
 def dinheiro(texto: str, padrao: float | None = None) -> float:
     while True:
-        r = perguntar(texto, "" if padrao is None else f"{padrao:.0f}").lower().replace("r$", "").strip()
+        r = perguntar(texto, "" if padrao is None else f"{padrao:.2f}".replace(".00", "").replace(".", ",")).lower().replace("r$", "").strip()
         v = e.parse_valor(r)
         if v is not None and v >= 0:
             return v
@@ -81,30 +126,76 @@ def dia_do_mes(texto: str) -> int:
         print("  Escreva um dia do mês, de 1 a 31.")
 
 
-def perguntar_config() -> dict:
-    print("\n💰 Agora o seu dinheiro. Pode arredondar: dá para mudar tudo depois.\n")
-    dados = {"renda": dinheiro("Quanto cai na sua conta por mês (salário líquido)?"),
-             "dia": dia_do_mes("Em que dia do mês cai?"), "fixos": {}}
+def perguntar_contas(renda: float, fixos: dict[str, float]) -> dict[str, float]:
+    fixos = dict(fixos)
     print("\nSuas contas fixas do mês: aluguel, luz, internet, celular, academia, streaming…")
-    print("Uma por linha, com o valor. Exemplo:  aluguel 1200")
+    if fixos:
+        for nome, valor in fixos.items():
+            print(f"    • {nome}: {e.brl(valor)}")
+        print("Para mudar ou incluir, escreva a conta e o valor:  luz 95")
+        print("Para tirar:  tirar luz")
+    else:
+        print("Uma por linha, com o valor. Exemplo:  aluguel 1200")
     print("Aperte Enter sem escrever nada quando acabar.")
-    while True:
-        r = input("  conta: ").strip()
-        if not r:
-            break
-        conta = ler_conta(r)
-        if not conta:
+    while r := input("  conta: ").strip():
+        if m := re.match(r"(?i)(?:tirar|apagar|remover)\s+(.+)", r):
+            nome = next((n for n in fixos if n.lower() == m[1].strip().lower()), None)
+            if nome is None:
+                print("  Não achei essa conta. Escreva o nome igual ao da lista.")
+                continue
+            del fixos[nome]
+            print(f"    ✓ tirei {nome}")
+        elif conta := ler_conta(r):
+            nome = next((n for n in fixos if n.lower() == conta[0]), conta[0])
+            fixos[nome] = conta[1]
+            print(f"    ✓ {nome}: {e.brl(conta[1])}")
+        else:
             print("  Escreva o nome e o valor, por exemplo:  luz 90")
             continue
-        dados["fixos"][conta[0]] = conta[1]
-        total = sum(dados["fixos"].values())
-        print(f"    ✓ {conta[0]}: {e.brl(conta[1])} (total {e.brl(total)}; sobram {e.brl(dados['renda'] - total)})")
+        total = sum(fixos.values())
+        print(f"      total {e.brl(total)}; sobram {e.brl(renda - total)}")
+    return fixos
+
+
+def perguntar_guardar(sobra: float, padrao: float) -> float:
+    """`sobra` = salário menos contas fixas e imprevistos."""
+    print("\n🐷 Quanto você quer guardar por mês? O bot não mexe no seu dinheiro: ele só tira esse valor do que")
+    print("   mostra para gastar. Quem transfere para a poupança é você.")
+    while True:
+        v = dinheiro("Quanto guardar por mês (0 se nada)?", padrao)
+        if v < sobra:
+            return v
+        print(f"  Assim não sobra nada para gastar. Depois das contas e dos imprevistos, você tem {e.brl(sobra)}: "
+              "escolha menos que isso.")
+
+
+def perguntar_numeros(imprevistos: float, renda: float | None = None, poupanca: float = 0,
+                      fixos: dict[str, float] | None = None) -> tuple[float, float, dict[str, float]]:
+    """(salário, quanto guardar, contas). Com valores atuais, Enter mantém."""
+    fixos = fixos or {}
+    while True:
+        renda = dinheiro("Quanto cai na sua conta por mês (salário líquido)?", renda)
+        fixos = perguntar_contas(renda, fixos)
+        sobra = round(renda - sum(fixos.values()) - imprevistos, 2)
+        if sobra > 0:
+            break
+        print(f"\n⚠️ As contas fixas ({e.brl(sum(fixos.values()))}) mais {e.brl(imprevistos)} para imprevistos passam do "
+              "salário: não sobra nada para dividir. Vamos rever os números.\n")
+    return renda, perguntar_guardar(sobra, poupanca), fixos
+
+
+def perguntar_config(imprevistos: float) -> dict:
+    print("\n💰 Agora o seu dinheiro. Pode arredondar: dá para mudar tudo depois.\n")
+    dados = {"dia": dia_do_mes("Em que dia do mês cai o seu salário?")}
+    dados["renda"], dados["poupanca"], dados["fixos"] = perguntar_numeros(imprevistos)
+    if imprevistos:
+        print(f"\n🧯 Além disso, separo {e.brl(imprevistos)} por mês para imprevistos (multa, conserto). Não é a sua poupança.")
     print()
     dados["vr"] = dinheiro("Vale-refeição por mês (0 se não tiver)?", 0)
     dados["va"] = dinheiro("Vale-alimentação por mês (0 se não tiver)?", 0)
-    dados["reserva"] = dinheiro("Quanto você tem guardado hoje (0 se nada)?", 0)
+    dados["reserva"] = dinheiro("Quanto você já tem guardado hoje (0 se nada)?", 0)
     total = sum(dados["fixos"].values())
-    dados["custo_mensal"] = max(1.0, round(total + 0.6 * max(0.0, dados["renda"] - total), -1))
+    dados["custo_mensal"] = max(1.0, round(total + 0.6 * max(0.0, dados["renda"] - total - dados["poupanca"]), -1))
     return dados
 
 
@@ -161,10 +252,16 @@ def passo_telegram(env: dict[str, str]) -> None:
                 break
         else:
             if resp.get("error_code") == 409:   # já há um site ligado a este bot: ele mesmo responde o número
-                print("Este bot já está ligado a um site. Depois do envio, mande 'oi': ele responde o seu número.")
+                print("Este bot já está no ar: ele mesmo respondeu o seu número no Telegram (\"Seu CHAT_ID é…\").")
+                while not re.fullmatch(r"-?\d+", numero := perguntar("Cole só o número aqui (Enter deixa para depois)")):
+                    if not numero:
+                        return
+                    print("  É só o número, sem letras.")
+                env["CHAT_ID"] = numero
+                gravar_env(env)
                 return
             if not sim("Não achei a sua mensagem. Tentar de novo?"):
-                print("Tudo bem: depois do envio, mande 'oi' ao bot e ele responde o seu número.")
+                print("Tudo bem: depois do envio, mande 'oi' ao bot. Ele responde o seu número; abra o instalador de novo e cole.")
                 return
 
 
@@ -198,52 +295,171 @@ def passo_pythonanywhere(env: dict[str, str]) -> None:
         print("  O PythonAnywhere não aceitou (ou a internet falhou). Confira os dois e tente de novo.\n")
 
 
-def passo_config(hoje: date) -> None:
+def guardar_copia(texto: str, hoje: date) -> None:
+    antigo, n = BASE / f"config.antigo-{hoje.isoformat()}.toml", 2
+    while antigo.exists():
+        antigo, n = BASE / f"config.antigo-{hoje.isoformat()}-{n}.toml", n + 1
+    antigo.write_text(texto, encoding="utf-8")
+    print(f"Guardei o anterior em {antigo.name}.")
+
+
+def passo_config(hoje: date) -> bool:
+    """False = a pessoa preferiu corrigir à mão um config.toml com erro."""
     print("\n📋 Passo 3 de 3: os seus números")
     destino = BASE / "config.toml"
     if destino.exists():
-        if not verificar.tem_erro(verificar.checar_config(BASE)):
-            verificar.mostrar(verificar.checar_config(BASE))
-        if sim("\nVocê já tem um config.toml. Quer continuar com ele?"):
-            return
-        antigo = BASE / f"config.antigo-{hoje.isoformat()}.toml"
-        n = 2
-        while antigo.exists():
-            antigo, n = BASE / f"config.antigo-{hoje.isoformat()}-{n}.toml", n + 1
-        destino.rename(antigo)
-        print(f"Guardei o anterior em {antigo.name}.")
+        achados = verificar.checar_config(BASE)
+        verificar.mostrar(achados)
+        if verificar.tem_erro(achados):
+            if not sim("\nQuer responder as perguntas de novo? (guardo uma cópia do arquivo atual)"):
+                print("Então corrija o config.toml e abra o instalador de novo.")
+                return False
+        elif sim("\nVocê já tem os seus números. Quer continuar com eles?"):
+            return True
+        guardar_copia(destino.read_text(encoding="utf-8-sig"), hoje)
     modelo = (BASE / "config.exemplo.toml").read_text(encoding="utf-8-sig")
+    imprevistos = float(tomllib.loads(modelo)["imprevistos"]["por_ciclo"])
     while True:
-        dados = perguntar_config()
-        if dados["renda"] <= sum(dados["fixos"].values()):
-            print("\n⚠️ As contas fixas passam do salário, então não sobra nada para dividir. Vamos rever os números.")
-            continue
-        destino.write_text(montar_config(modelo, dados, hoje), encoding="utf-8")
+        destino.write_text(montar_config(modelo, perguntar_config(imprevistos), hoje), encoding="utf-8")
         print()
         verificar.mostrar(verificar.checar_config(BASE, hoje))
         if sim("\nFaz sentido?"):
-            return
+            return True
         print("Sem problema, vamos de novo.")
+
+
+# ---------------------------------------------------------------- menu (bot já instalado)
+
+def mudar_numeros(hoje: date) -> bool:
+    """True = mudou."""
+    destino = BASE / "config.toml"
+    texto = destino.read_text(encoding="utf-8-sig")
+    raw = tomllib.loads(texto)
+    imprevistos = float(raw.get("imprevistos", {}).get("por_ciclo", 0))
+    print("\n💰 Aperte Enter para deixar um valor como está.\n")
+    renda, poupanca, fixos = perguntar_numeros(imprevistos, raw["renda"], raw.get("poupanca", 0), raw["fixos"])
+    try:
+        novo = alterar_config(texto, renda, poupanca, fixos, hoje)
+    except (ValueError, StopIteration):
+        print("\nNão consegui mudar sozinho: o seu config.toml está num formato diferente. Nada foi alterado.")
+        return False
+    if novo == texto:
+        print("\nNada mudou.")
+        return False
+    destino.write_text(novo, encoding="utf-8")
+    achados = verificar.checar_config(BASE, hoje)
+    print()
+    verificar.mostrar(achados)
+    if verificar.tem_erro(achados) or not sim("\nFaz sentido?"):
+        destino.write_text(texto, encoding="utf-8")
+        print("Deixei como estava antes.")
+        return False
+    guardar_copia(texto, hoje)
+    print("Os meses que já fecharam não mudam. Se você usou /inicio neste mês, mande de novo com o que tem livre agora:")
+    print("sem isso, a mudança só aparece no próximo salário.")
+    return True
+
+
+def ligar_banco(env: dict[str, str], hoje: date) -> bool:
+    """Pede as chaves da Pluggy, testa lendo de verdade e só então grava. True = ligou."""
+    print("\n🏦 Ligar o banco (opcional). O bot só lê: não faz Pix, não paga, não move nada.\n")
+    print("1. Em  https://meu.pluggy.ai  crie a conta e conecte o seu banco.")
+    print("2. Em  https://dashboard.pluggy.ai  crie a conta e abra a aplicação Demo: lá estão o Client ID e o Client Secret.")
+    print("3. No mesmo dashboard: Demo → Conectar Conta → MeuPluggy, e entre com a conta do passo 1. Aparece o Item ID.")
+    print("   ⚠️ O código que aparece no endereço do meu.pluggy.ai NÃO serve.")
+    print("O aviso de trial do dashboard não pede pagamento para isto (veja o README).\n")
+    tem = all(env.get(k) for k in ("PLUGGY_CLIENT_ID", "PLUGGY_CLIENT_SECRET", "PLUGGY_ITEM_IDS"))
+    dica = " (Enter mantém o atual)" if tem else ""
+    while True:
+        cid = re.sub(r"\s", "", perguntar(f"Cole o Client ID{dica}")) or (env["PLUGGY_CLIENT_ID"] if tem else "")
+        sec = re.sub(r"\s", "", perguntar(f"Cole o Client Secret{dica}")) or (env["PLUGGY_CLIENT_SECRET"] if tem else "")
+        colado = perguntar(f"Cole o Item ID (mais de um banco: separe com vírgula){dica}")
+        itens = ids_no_texto(colado)
+        atuais = [i.strip() for i in env.get("PLUGGY_ITEM_IDS", "").split(",") if i.strip()] if tem else []
+        if not colado:
+            itens = atuais
+        elif itens and atuais and sim("Somar aos bancos que já estão ligados? (n = trocar)"):
+            itens = list(dict.fromkeys(atuais + itens))
+        if cid and sec and itens:
+            print("Testando a leitura…")
+            try:
+                contas, gastos = Pluggy(cid, sec, itens).testar(hoje - timedelta(days=30))
+                if contas:
+                    env.update(PLUGGY_CLIENT_ID=cid, PLUGGY_CLIENT_SECRET=sec, PLUGGY_ITEM_IDS=",".join(itens))
+                    gravar_env(env)
+                    print(f"✅ Funcionou: li {contas} conta(s) ou cartão(ões) e {gastos} gasto(s) dos últimos 30 dias.")
+                    return True
+                print("  As chaves funcionam, mas não veio nenhuma conta. Confira se o banco aparece conectado no meu.pluggy.ai.")
+            except PluggyErro as erro:
+                print(f"  Não deu certo: {erro}.")
+                if "login" not in str(erro) and "falar com" not in str(erro):
+                    print("  As chaves passaram, então o problema é o Item ID. Use o do dashboard, não o do meu.pluggy.ai.")
+        elif not itens:
+            print("  Não achei um Item ID. Ele é comprido, com letras, números e traços.")
+        else:
+            print("  Faltou o Client ID ou o Client Secret.")
+        if not sim("Tentar de novo?"):
+            print("Tudo bem, nada foi alterado.")
+            return False
+
+
+def colocar_no_ar() -> None:
+    import deploy_pa
+    deploy_pa.main()
+    print(f"\nPara mudar os números ou ligar o banco, abra o {verificar.INSTALADOR} de novo.")
+
+
+def menu(hoje: date) -> None:
+    pendente = False
+    while True:
+        env = verificar.ler_env(BASE / ".env")   # relido a cada volta: nunca grava por cima de uma chave nova
+        ligado = bool(env.get("PLUGGY_ITEM_IDS"))
+        print("\nO que você quer fazer?")
+        print("  1. Mudar salário, contas ou quanto guardar")
+        print(f"  2. {'Trocar ou somar um banco (já está ligado)' if ligado else 'Ligar o banco'}")
+        print("  3. Colocar no ar (envia as mudanças ou a versão nova)")
+        print("  4. Sair")
+        r = perguntar("Número")
+        if r == "3":
+            return colocar_no_ar()
+        if r == "4":
+            if pendente:
+                print("⚠️ As mudanças estão só no seu computador. Para valer, abra de novo e escolha 3.")
+            return
+        if r not in ("1", "2"):
+            print("  Escreva 1, 2, 3 ou 4.")
+            continue
+        if mudar_numeros(hoje) if r == "1" else ligar_banco(env, hoje):
+            pendente = True
+            if sim("\n🚀 Colocar no ar agora? Só depois disso o bot passa a usar a mudança."):
+                return colocar_no_ar()
+
+
+def configurado(env: dict[str, str]) -> bool:
+    return bool(env.get("CHAT_ID")) and not verificar.tem_erro(verificar.checar_env(BASE) + verificar.checar_config(BASE))
 
 
 def main() -> None:
     for fluxo in (sys.stdout, sys.stderr):
         fluxo.reconfigure(encoding="utf-8")
-    print("👋 Vou montar o seu bot de finanças. Leva uns 20 minutos, e dá para parar e voltar depois.")
-    print("   As senhas ficam só neste computador, no arquivo .env. Não mande esse arquivo para ninguém.")
     env = verificar.ler_env(BASE / ".env") if (BASE / ".env").exists() else {}
     env = {k: v for k, v in env.items() if v and not v.startswith(("cole_aqui", "seu_usuario"))}
     try:
+        if configurado(env):
+            print("👋 O seu bot já está configurado.")
+            return menu(date.today())
+        print("👋 Vou montar o seu bot de finanças. Leva uns 20 minutos, e dá para parar e voltar depois.")
+        print("   As senhas ficam só neste computador, no arquivo .env. Não mande esse arquivo para ninguém.")
         passo_telegram(env)
         passo_pythonanywhere(env)
-        passo_config(date.today())
-        if not sim("\n🚀 Tudo pronto. Colocar o bot no ar agora?"):
-            print(f"Quando quiser: abra o instalador de novo ou rode  {verificar.PYTHON} deploy_pa.py")
+        if not passo_config(date.today()):
             return
-        import deploy_pa
-        deploy_pa.main()
+        if not sim("\n🚀 Tudo pronto. Colocar o bot no ar agora?"):
+            print(f"Quando quiser, abra o {verificar.INSTALADOR} de novo.")
+            return
+        colocar_no_ar()
     except (KeyboardInterrupt, EOFError):
-        print("\n\nParei aqui. Rode o instalador de novo para continuar: as senhas aceitas ficaram guardadas.")
+        print("\n\nParei aqui. Abra o instalador de novo para continuar: o que já foi aceito ficou guardado.")
 
 
 if __name__ == "__main__":

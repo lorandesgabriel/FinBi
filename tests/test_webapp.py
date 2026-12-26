@@ -51,7 +51,7 @@ class TestWebapp(unittest.TestCase):
         with mock.patch.object(webapp, "CHAT_ID", ""):
             corpo = self.c.post("/telegram", json=self.upd("oi", chat=777), headers=h).get_json()
             self.assertEqual(corpo["chat_id"], 777)
-            self.assertIn("CHAT_ID=777", corpo["text"])
+            self.assertIn("CHAT_ID é 777", corpo["text"])
             self.assertEqual(self.c.post("/telegram", json=self.upd("oi"), headers={}).status_code, 403)  # sem segredo: nada
 
     def test_markdown_desbalanceado_vai_sem_parse_mode(self):

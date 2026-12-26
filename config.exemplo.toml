@@ -1,11 +1,11 @@
 # Configuração das suas finanças: COPIE este arquivo para `config.toml` e troque os valores pelos seus.
-# O `config.toml` fica fora do git (tem seus dados). Depois de editar, rode o deploy de novo.
+# O `config.toml` fica fora do git (tem seus dados). Depois de editar, abra o instalar.bat e escolha "Colocar no ar".
 # Todos os valores abaixo são de exemplo. Valores em R$, com ponto como separador decimal (1500.50).
 # Seções marcadas como OPCIONAL estão desligadas ou podem ser apagadas. Para ligar uma, tire o "# " do começo das linhas dela.
 
 dia_pagamento = 5         # dia em que o salário cai. Se cair no fim de semana, o bot considera a sexta anterior
 renda = 4500.00           # salário líquido esperado por mês. Se a Pluggy estiver ligada, o bot lê o depósito real e se ajusta
-poupanca = 0.00           # quanto separar por ciclo antes de calcular o valor do dia (comece em zero)
+poupanca = 0.00           # quanto você quer guardar por mês. O bot não move dinheiro: só tira isso do valor do dia
 
 # Vale-refeição (VR) e vale-alimentação (VA) que caem todo mês no dia do pagamento.
 # Ficam em carteiras separadas e não entram no valor do dia. Use 0 se não tiver.

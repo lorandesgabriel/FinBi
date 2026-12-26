@@ -18,7 +18,9 @@ if errorlevel 1 goto falhou
 goto fim
 :sem_python
 echo Falta o Python 3.11 ou mais novo.
-echo Baixe em https://www.python.org/downloads/ e, ao instalar, marque "Add python.exe to PATH".
+echo Baixe em https://www.python.org/downloads/ e abra o arquivo baixado.
+echo Se ele fizer perguntas numa janela preta, responda y e Enter em todas.
+echo Se aparecer uma tela com botoes, marque "Add python.exe to PATH" e clique em Install Now.
 echo Depois, abra este arquivo de novo.
 goto fim
 :falhou

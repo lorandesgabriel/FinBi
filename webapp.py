@@ -282,8 +282,8 @@ def telegram():
     if msg and not CHAT_ID and msg.get("chat", {}).get("id"):
         # instalação nova: o dono ainda não pôs o CHAT_ID no .env. Responde o número uma vez por mensagem.
         return {"method": "sendMessage", "chat_id": msg["chat"]["id"],
-                "text": f"Seu CHAT_ID é {msg['chat']['id']}. Coloque CHAT_ID={msg['chat']['id']} no .env "
-                        "e rode o deploy de novo. Até lá, o bot não registra nada."}
+                "text": f"Seu CHAT_ID é {msg['chat']['id']}. Copie esse número, abra o instalar.bat de novo no "
+                        "computador e cole quando ele pedir. Até lá, o bot não registra nada."}
     if not msg or str(msg.get("chat", {}).get("id")) != CHAT_ID or "text" not in msg:
         return "ignorado"
     fin = _fin()

@@ -192,7 +192,7 @@ class Pluggy:
         except requests.RequestException:
             raise PluggyErro("não consegui falar com a Pluggy") from None
         if r.status_code != 200:
-            raise PluggyErro(f"login na Pluggy falhou ({r.status_code}); confira as chaves no .env")
+            raise PluggyErro(f"login na Pluggy falhou ({r.status_code}); confira o Client ID e o Client Secret")
         return {"X-API-KEY": r.json()["apiKey"]}
 
     def transacoes(self, desde: date) -> list[Transacao]:
@@ -211,6 +211,12 @@ class Pluggy:
                     prox = pag.get("next")
                     caminho = f"/v2/transactions{prox}" if prox else None
         return sorted(out.values(), key=lambda t: (t.data, t.pid))
+
+    def testar(self, desde: date) -> tuple[int, int]:
+        """(contas, gastos desde a data): prova que as chaves e os Item IDs funcionam. Só leitura."""
+        h = self._chave()
+        contas = sum(len(self._get(f"/accounts?itemId={i}", h).get("results", [])) for i in self.item_ids)
+        return contas, len(self.transacoes(desde)) if contas else 0
 
     def entradas(self, desde: date) -> list[tuple[str, date, float, str]]:
         """Créditos na conta corrente (pid, data, valor, descrição): para achar o salário depositado."""

@@ -100,6 +100,16 @@ def pista(seg: Seguranca, reserva: float) -> tuple[float, float, float]:
 
 # ---------------------------------------------------------------- plano
 
+@dataclass(frozen=True)
+class Antes:
+    """Números que valiam nos ciclos que começaram antes de `ate`. Sem isso, mudar salário, contas ou poupança
+    refaz os ciclos já fechados e cobra um estouro que não existiu."""
+    ate: date
+    renda: float
+    poupanca: float
+    fixos: dict[str, float]
+
+
 @dataclass
 class Config:
     dia_pagamento: int
@@ -115,13 +125,22 @@ class Config:
     # Fixo que mudou com data: (desde, nome, valor antes). Ciclos que começam antes de `desde` usam o valor
     # antigo; sem isso, mudar o config refaz os ciclos já fechados (e o arrocho que saiu deles).
     fixos_mudancas: list[tuple[date, str, float]] = field(default_factory=list)
+    antes: list[Antes] = field(default_factory=list)   # gravado pelo instalador ao mudar os números
+
+    def antes_em(self, c: Ciclo) -> Antes | None:
+        return min((a for a in self.antes if c.inicio < a.ate), key=lambda a: a.ate, default=None)
+
+    def poupanca_em(self, c: Ciclo) -> float:
+        a = self.antes_em(c)
+        return a.poupanca if a else self.poupanca
 
     @property
     def total_fixos(self) -> float:
         return sum(self.fixos.values())
 
     def fixos_em(self, c: Ciclo) -> dict[str, float]:
-        f = dict(self.fixos)
+        a = self.antes_em(c)
+        f = dict(a.fixos if a else self.fixos)
         for desde, nome, antes in self.fixos_mudancas:
             if c.inicio < desde:
                 f[nome] = antes
@@ -173,7 +192,7 @@ def montar_plano(cfg: Config, c: Ciclo, *, bonus: float = 0.0,
     if ajuste:
         inicio, livre = ajuste
         return Plano(c, inicio, livre + bonus - deducoes, parcelas, bonus, True, arrocho, imprevisto, renda=renda)
-    livre = renda - cfg.total_fixos_em(c) - parcelas - cfg.poupanca + bonus - deducoes
+    livre = renda - cfg.total_fixos_em(c) - parcelas - cfg.poupanca_em(c) + bonus - deducoes
     return Plano(c, c.inicio, livre, parcelas, bonus, False, arrocho, imprevisto, renda=renda)
 
 
