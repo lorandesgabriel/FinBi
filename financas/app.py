@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import unicodedata
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
@@ -18,6 +19,11 @@ from .db import DB
 from .pluggy import PluggyErro, mesmo_valor
 from .reembolsos import Reembolsos
 
+# Entradas grandes que nunca são o salário do mês
+NAO_E_SALARIO = re.compile(r"resgate|\baplica[çc]|\b13\s*[ºo°.]?\s*(?:sal|$)|d[ée]cimo|participa[çc]|\bplr\b|f[ée]rias|estorno", re.I)
+TEM_SALARIO = re.compile(r"sal[áa]rio", re.I)
+PIX = re.compile(r"\bpix\b|transfer", re.I)
+ESPERA_PIX = 2  # dias depois do pagamento até aceitar um Pix como salário (o depósito pode chegar atrasado do banco)
 NOMES_DIA = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
 
 
@@ -132,16 +138,25 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
             entradas = self.banco.entradas(c.inicio - timedelta(days=10))
         except PluggyErro:
             return None
-        achados = [x for x in entradas if x[1] <= hoje and 0.8 * esperado <= x[2] <= 1.25 * esperado]
+        faixa = [x for x in entradas if x[1] <= hoje and 0.8 * esperado <= x[2] <= 1.25 * esperado
+                 and not NAO_E_SALARIO.search(x[3])]
+        achados = [x for x in faixa if TEM_SALARIO.search(x[3])] or [x for x in faixa if not PIX.search(x[3])]
+        aviso = ""
         if not achados:
-            return None
+            # há quem receba por Pix: último recurso, só perto do pagamento, depois de esperar o depósito, e avisando
+            antes, depois = self.ex.salario_janela
+            pix = [x for x in faixa if -antes <= (x[1] - c.inicio).days <= depois]
+            if not pix or (hoje - c.inicio).days < min(ESPERA_PIX, depois):
+                return None
+            achados = [min(pix, key=lambda x: abs(x[2] - esperado))]
+            aviso = "\n⚠️ Era um Pix ou transferência, sem dizer que é salário. Se não era, mande `/salario` e o valor certo."
         _, data, valor, _ = achados[-1]
         self.db.set_opcao(chave, str(round(valor, 2)))
         dif = valor - esperado
         txt = f"💰 Salário caiu em {_d(data)}: *{e.brl(valor)}*"
         txt += f" ({'+' if dif >= 0 else '−'}{e.brl(abs(dif))} vs. esperado)" if abs(dif) >= 1 else " (como esperado)"
         return (txt + ".\nAjustei o livre do ciclo. Confira se era mesmo o salário.\n"
-                "Descontos como coparticipação mudam o líquido: o bot se adapta a cada mês.")
+                "Descontos como coparticipação mudam o líquido: o bot se adapta a cada mês." + aviso)
 
     # ---------------------------------------------------------- /alocar
     def _alocacoes(self, c: e.Ciclo) -> list[tuple[date, float, date]]:
@@ -395,27 +410,18 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
         return bool(d and r and r[3] and r[3] >= d)
 
     def _saldo_carteira(self, cod: int, hoje: date) -> float:
-        """Crédito do ciclo (config) menos os gastos; ou o saldo que você informou em /vr ou /va,
-        menos o que foi lançado depois dele (vale só dentro do ciclo em que foi informado).
-        Com plano de meses no VA, o saldo informado segue valendo nos ciclos seguintes, somando o
-        crédito normal de cada ciclo novo. Crédito adiantado (ver `_adiantado`) já acertado com o app
-        não é somado de novo quando o ciclo dele começa."""
-        c = e.ciclo_de(hoje, self.cfg.dia_pagamento)
-        if r := self._ref(cod):
+        """Crédito do ciclo (config) menos os gastos; ou o saldo que você informou em /vr ou /va, menos o que foi
+        lançado depois dele, mais o crédito de cada ciclo que começou desde então (o cartão não zera na virada).
+        Crédito adiantado (ver `_adiantado`) já acertado com o app não é somado de novo quando o ciclo dele começa."""
+        dia = self.cfg.dia_pagamento
+        c = e.ciclo_de(hoje, dia)
+        if (r := self._ref(cod)) and r[2] <= c.inicio.isoformat():
             saldo, id_ref, inicio, _ = r
-            if inicio == c.inicio.isoformat():
-                return saldo - self.db.gasto_carteira(cod, c, id_ref)
-            anterior = e.ciclo_de(c.inicio - timedelta(days=1), self.cfg.dia_pagamento)
-            if inicio == anterior.inicio.isoformat() and self._ja_no_saldo(cod, c.inicio):
-                return saldo - self.db.gasto_carteira_desde(cod, id_ref)  # o crédito deste ciclo já está no saldo
-            if cod == 2 and self._va_ate(hoje) and inicio >= self.db.opcao("va_desde", "9999"):  # acertado depois do plano
-                ini = date.fromisoformat(inicio)
-                ciclos = (c.inicio.year - ini.year) * 12 + c.inicio.month - ini.month
-                prox = e.ciclo_seguinte(e.ciclo_de(ini, self.cfg.dia_pagamento), self.cfg.dia_pagamento)
-                while prox.inicio <= c.inicio:  # créditos adiantados que já estavam no saldo acertado
-                    ciclos -= self._ja_no_saldo(cod, prox.inicio)
-                    prox = e.ciclo_seguinte(prox, self.cfg.dia_pagamento)
-                return saldo + ciclos * self.va - self.db.gasto_carteira_desde(cod, id_ref)
+            creditos, prox = 0, e.ciclo_de(date.fromisoformat(inicio), dia)
+            while prox.inicio < c.inicio:
+                prox = e.ciclo_seguinte(prox, dia)
+                creditos += not self._ja_no_saldo(cod, prox.inicio)
+            return saldo + creditos * self._credito(cod) - self.db.gasto_carteira_desde(cod, id_ref)
         return self._credito(cod) - self.db.gasto_carteira(cod, c)
 
     def _texto_saldo(self, cod: int, hoje: date) -> str:
@@ -473,7 +479,6 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
         for _ in range(n - 1):
             c = e.ciclo_de(c.fim + timedelta(days=1), self.cfg.dia_pagamento)
         self.db.set_opcao("va_ate", c.fim.isoformat())
-        self.db.set_opcao("va_desde", e.ciclo_de(hoje, self.cfg.dia_pagamento).inicio.isoformat())
         return (f"🛒 VA espalhado por {n} ciclos (até {_d(c.fim)}).\n{self._texto_saldo(2, hoje)}\n"
                 f"Acerte com o app: `/va SALDO`. Cada crédito novo soma ao saldo e o por dia sobe.")
 

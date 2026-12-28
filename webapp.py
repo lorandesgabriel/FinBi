@@ -182,6 +182,17 @@ def _markdown_seguro(texto: str) -> bool:
     return all(texto.count(c) % 2 == 0 for c in "*_`") and "[" not in texto
 
 
+def _caber(texto: str, limite: int = 4000) -> str:
+    """Acima de 4096 o Telegram recusa a mensagem inteira (emoji conta 2). Corta no fim de uma linha e diz que cortou."""
+    def tamanho(t: str) -> int:
+        return len(t.encode("utf-16-le")) // 2
+    if tamanho(texto) <= limite:
+        return texto
+    texto = texto.encode("utf-16-le")[:limite * 2].decode("utf-16-le", "ignore")
+    corte = texto.rfind("\n")
+    return (texto[:corte] if corte > limite // 2 else texto) + "\n… (cortei aqui: a mensagem ficou grande demais)"
+
+
 def _inline(texto: str) -> dict:
     """Resposta direta ao webhook: o Telegram executa o sendMessage que vem no corpo do HTTP.
     Não abre conexão de saída, então não passa pelo proxy do PythonAnywhere que dá ProxyError.
@@ -191,7 +202,8 @@ def _inline(texto: str) -> dict:
     if partes and len("\n\n".join(partes + [texto])) <= 3800:
         _limpar_fila([c for c, _ in fila])
         texto = "\n\n".join(partes + [texto])
-    corpo = {"method": "sendMessage", "chat_id": CHAT_ID, "text": texto[:4000]}
+    texto = _caber(texto)
+    corpo = {"method": "sendMessage", "chat_id": CHAT_ID, "text": texto}
     if _markdown_seguro(texto):
         corpo["parse_mode"] = "Markdown"
     return corpo
@@ -202,6 +214,7 @@ def enviar(texto: str, _aviso: bool = False, _guardar: bool = True, _reenvio: bo
     Telegram reenviar a mensagem e duplicar o gasto. Resposta que falha vai para a fila de reenvio
     (_guardar=False para as agendadas que o tick pode gerar de novo sozinho)."""
     url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
+    texto = _caber(texto)
     try:
         r = _post(url, {"chat_id": CHAT_ID, "text": texto, "parse_mode": "Markdown"})
         if r.status_code == 400:  # Markdown inválido → manda texto puro
@@ -288,12 +301,15 @@ def telegram():
         return "ignorado"
     fin = _fin()
     try:
-        # o Telegram reenvia a mesma atualização se demorarmos a responder: sem isso o gasto duplicava
+        # o Telegram reenvia a mesma atualização se demorarmos a responder: sem isso o gasto duplicava.
+        # Guarda os últimos ids vistos, não o maior: depois de uma semana sem mensagens o Telegram recomeça a
+        # numeração, e se ela recomeçasse mais baixa o bot ignoraria tudo em silêncio.
         uid = upd.get("update_id")
         if isinstance(uid, int):
-            if uid <= int(fin.db.opcao("ultimo_update", "0")):
+            vistos = json.loads(fin.db.opcao("updates_vistos") or "[]")
+            if uid in vistos:
                 return "duplicado"
-            fin.db.set_opcao("ultimo_update", str(uid))
+            fin.db.set_opcao("updates_vistos", json.dumps((vistos + [uid])[-100:]))
         if editada:  # reprocessar uma edição lançaria o gasto de novo
             resposta = ("✏️ Não reprocesso mensagens editadas (duplicaria o gasto). "
                         "O lançamento original continua valendo.")
@@ -402,12 +418,21 @@ def atalho_registrar():
     if str(dados.get("vr", "")).strip().lower() in ("1", "true", "sim", "vr"):
         carteira = "vr"
     texto = f"{carteira + ' ' if carteira else ''}{valor} {comercio}{f' cartao:{codigo}' if codigo else ''}"
-    fin = _fin()
+    fin = None
     try:
+        fin = _fin()
         resposta = responder(fin, texto, datetime.now(TZ).date(), pode_confirmar=False)
         resposta += aviso_saude(fin.db, datetime.now(TZ))
+    except Exception as erro:  # compra em vale não passa pelo banco: se sumisse aqui, ninguém mais a traria
+        log.exception("Erro no Apple Pay")
+        _registrar_falha(f"erro no Apple Pay: {type(erro).__name__}")
+        _registrar_atalho(dados, nome_cartao, f"erro {type(erro).__name__}")
+        enviar(f"⚠️ Apple Pay: deu erro ao lançar {valor} em {comercio} ({type(erro).__name__}). "
+               "Confira os lançamentos do dia: pode não ter entrado.")
+        return {"erro": "falha ao registrar"}, 500
     finally:
-        fin.db.close()
+        if fin:
+            fin.db.close()
     sem_cartao = "" if nome_cartao else "\n(o iPhone não mandou o cartão: saiu do valor do dia)"
     enviar(f"📲 Apple Pay{f' · {rotulo}' if rotulo else ''}\n{resposta}{sem_cartao}")
     _marcar_atalho("ok")

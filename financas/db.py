@@ -366,6 +366,25 @@ class DB:
             "WHERE g.data BETWEEN ? AND ?", (ini.isoformat(), fim.isoformat()))
         return list(rows)
 
+    def ligados(self) -> dict[str, int]:
+        """pid -> id do gasto que aquela transação do banco gerou (e que ainda existe)."""
+        return dict(self.con.execute("SELECT b.pid, g.id FROM bancarios b JOIN gastos g ON g.id = b.gasto_id "
+                                     "WHERE b.estado = 'lancado'"))
+
+    def primeiro_bancario(self) -> date | None:
+        """Data da transação do banco mais antiga já vista (None = o banco nunca foi lido)."""
+        r = self.con.execute("SELECT MIN(data) FROM bancarios").fetchone()
+        return date.fromisoformat(r[0]) if r and r[0] else None
+
+    def ponto_de_partida(self, hoje: date) -> date | None:
+        """Último dia em que a pessoa disse como estava o dinheiro dela com o /inicio. O que é de antes já está
+        naquele número. `/inicio gastei` guarda a soma no dia anterior ao comando."""
+        dias = [date.fromisoformat(r[0]) for r in self.con.execute(
+            "SELECT MAX(data) FROM ajustes WHERE data <= ? UNION ALL "
+            "SELECT date(MAX(data), '+1 day') FROM gastos WHERE descricao = 'gastos antes do bot' AND data <= ?",
+            (hoje.isoformat(), hoje.isoformat())) if r[0]]
+        return max(dias, default=None)
+
     def marcar_avisados(self, ns: list[int]) -> None:
         self.con.executemany("UPDATE bancarios SET avisado = 1 WHERE n = ?", [(n,) for n in ns])
         self.con.commit()

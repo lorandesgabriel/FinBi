@@ -17,10 +17,22 @@ DIAS_SEMANA = ["seg", "ter", "qua", "qui", "sex", "sab", "dom"]
 FERIADOS_FIXOS = {(1, 1), (4, 21), (5, 1), (9, 7), (10, 12), (11, 2), (11, 15), (11, 20), (12, 25)}
 
 
+def feriados_moveis(ano: int) -> set[date]:
+    """Dias sem banco que mudam de data: Carnaval (seg e ter), Sexta-Feira Santa e Corpus Christi."""
+    a, b, c = ano % 19, ano // 100, ano % 100          # Páscoa (algoritmo gregoriano anônimo)
+    h = (19 * a + b - b // 4 - (b - (b + 8) // 25 + 1) // 3 + 15) % 30
+    l = (32 + 2 * (b % 4) + 2 * (c // 4) - h - c % 4) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    mes, dia = divmod(h + l - 7 * m + 114, 31)
+    pascoa = date(ano, mes, dia + 1)
+    return {pascoa + timedelta(days=n) for n in (-48, -47, -2, 60)}
+
+
 def dia_pagamento(ano: int, mes: int, dia: int) -> date:
     """Dia nominal do pagamento, antecipado para o dia útil anterior (fim de semana/feriado)."""
     d = date(ano, mes, min(dia, monthrange(ano, mes)[1]))  # dia 31 em mês curto = último dia do mês
-    while d.weekday() >= 5 or (d.month, d.day) in FERIADOS_FIXOS:
+    moveis = feriados_moveis(ano)
+    while d.weekday() >= 5 or (d.month, d.day) in FERIADOS_FIXOS or d in moveis:
         d -= timedelta(days=1)
     return d
 
@@ -50,6 +62,8 @@ class Ciclo:
 
 def ciclo_de(d: date, dia_pag: int) -> Ciclo:
     ano, mes = d.year, d.month
+    if d >= dia_pagamento(*_mes_seguinte(ano, mes), dia_pag):   # pagamento do dia 1 antecipado para o mês anterior
+        ano, mes = _mes_seguinte(ano, mes)
     inicio = dia_pagamento(ano, mes, dia_pag)
     if d < inicio:
         ano, mes = _mes_anterior(ano, mes)

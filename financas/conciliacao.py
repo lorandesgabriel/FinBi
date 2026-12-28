@@ -30,6 +30,9 @@ def _d(d: date) -> str:
 
 
 PARADO = timedelta(hours=30)
+VIRADA_DIAS = 5    # gasto do fim do ciclo passado que o banco só trouxe depois da virada
+MARGEM_DIAS = 3    # tolerância de data do casar()
+FALHAS_AVISAR = 2  # dias seguidos sem conseguir ler o banco até avisar
 
 
 def _lido_ate(banco) -> datetime | None:
@@ -75,9 +78,13 @@ class Conciliacao:
     # ------------------------------------------------------------ núcleo
     def _sincronizar(self, hoje: date, desde: date | None = None):
         """Busca no banco desde o início do ciclo e separa: pendentes, boletos e já casados.
-        Devolve (plano, pendentes [(n, Transacao, avisado)], boletos, todas)."""
+        Devolve (plano, pendentes [(n, Transacao, avisado)], boletos, todas).
+        Lê também os dias antes do início: o banco pode datar no 1º dia uma compra da véspera que você já
+        lançou, e pode trazer depois da virada uma compra do fim do ciclo passado."""
         p = self.plano(hoje)
-        trs = [t for t in self.banco.transacoes(desde or p.inicio) if t.data <= hoje]
+        ini = p.inicio - timedelta(days=VIRADA_DIAS + MARGEM_DIAS)
+        trs = [t for t in self.banco.transacoes(desde or ini) if t.data <= hoje]
+        piso = self._aceita_desde(p, hoje)
         for t in trs:
             self.db.bancario_novo(t)
         estados = self.db.bancarios_estado([t.pid for t in trs])
@@ -90,14 +97,55 @@ class Conciliacao:
                 estados[t.pid] = (n, "ignorado", 0)
         self._usar_previstos(trs, estados)
         ativas = [t for t in trs if estados[t.pid][1] != "ignorado"]
-        pares, _ = casar(ativas, self.db.gastos_para_casar(p.inicio, p.ciclo.fim))
+        # o que o próprio banco gerou já tem par certo: não disputa os outros gastos
+        ligados = self.db.ligados()
+        usados = set(ligados.values())
+        pares, _ = casar([t for t in ativas if t.pid not in ligados],
+                         [g for g in self.db.gastos_para_casar(ini, p.ciclo.fim) if g[0] not in usados])
         pend, boletos = [], []
         for t in ativas:
             n, estado, avisado = estados[t.pid]
             if estado != "pendente" or t.pid in pares:
                 continue
+            if t.data < piso or (t.data < p.inicio and (t.boleto or parcela_em_andamento(t.descricao))):
+                continue  # do ciclo passado só interessa a compra que chegou atrasada
             (boletos if t.boleto else pend).append((n, t, avisado))
         return p, pend, boletos, trs
+
+    def _aceita_desde(self, p: e.Plano, hoje: date) -> date:
+        """Primeiro dia cujas compras ainda podem entrar. Vai até 5 dias antes da virada, mas nunca antes de a
+        pessoa começar a usar o bot, de ligar o banco ou do último /inicio (o valor dele já inclui o que veio antes)."""
+        if not (ligou := self.db.opcao("banco_desde")):
+            ligou = (self.db.primeiro_bancario() or hoje).isoformat()
+            self.db.set_opcao("banco_desde", ligou)
+        comecou = self.db.primeira_data()
+        piso = p.inicio
+        if not p.parcial and comecou and comecou < p.inicio and date.fromisoformat(ligou) < p.inicio:
+            piso = max(comecou, p.inicio - timedelta(days=VIRADA_DIAS))
+        return max(piso, self.db.ponto_de_partida(hoje) or piso)
+
+    def _lancar_do_banco(self, n: int, t: Transacao, inicio: date) -> int | None:
+        """Compra atrasada do ciclo que já fechou entra no 1º dia deste: o fechamento de lá não muda."""
+        return self.db.lancar_bancario(n, e.Lancamento(t.valor, t.descricao, self.categoria_de(t.descricao, t.categoria),
+                                                       t.cartao, max(t.data, inicio)))
+
+    @staticmethod
+    def _nota_virada(ts: list[Transacao], inicio: date) -> str:
+        atrasadas = [t for t in ts if t.data < inicio]
+        return (f"↪️ {len(atrasadas)} de antes do salário de {_d(inicio)} só chegou agora do banco e entrou neste mês: "
+                f"{e.brl(sum(t.valor for t in atrasadas))}.") if atrasadas else ""
+
+    def _falha_do_banco(self, hoje: date, erro: Exception) -> str:
+        """Conta os dias seguidos sem ler o banco e avisa uma vez, no 2º (antes a falha era silenciosa)."""
+        dias = json.loads(self.db.opcao("pluggy_falhas") or "[]")
+        if hoje.isoformat() in dias:
+            return ""
+        dias.append(hoje.isoformat())
+        self.db.set_opcao("pluggy_falhas", json.dumps(dias[-30:]))
+        if len(dias) != FALHAS_AVISAR:
+            return ""
+        return (f"⚠️ Não consigo ler o banco há {len(dias)} dias ({erro}). Enquanto isso, só conta o que você lançar: "
+                "Pix e compras do cartão podem estar faltando. Continuo tentando todo dia.")
 
     def _previstos(self) -> list[dict]:
         return json.loads(self.db.opcao("previsto_ignorar") or "[]")
@@ -155,7 +203,8 @@ class Conciliacao:
             _, pend, boletos, _ = self._sincronizar(hoje)
         except PluggyErro as erro:
             self.db.set_opcao("erro_pluggy", f"{hoje.isoformat()}: {erro}")
-            return "" if automatico else f"⚠️ Não consegui ler o banco: {erro}."
+            return self._falha_do_banco(hoje, erro) if automatico else f"⚠️ Não consegui ler o banco: {erro}."
+        self.db.apagar_opcao("pluggy_falhas")
         mostrar = [x for x in pend if not x[2]] if automatico else pend
         recebidos = self.conferir_recebimentos(hoje) if hasattr(self, "conferir_recebimentos") else ""
         if automatico:
@@ -239,9 +288,8 @@ class Conciliacao:
         resto = [(n, t) for n, t, _ in novos if not parcela_em_andamento(t.descricao)]
         auto = [(n, t) for n, t in resto if not PARCELADO.search(t.descricao)]
         manual = [(n, t) for n, t in resto if PARCELADO.search(t.descricao)]
-        auto = [(n, t) for n, t in auto
-                if self.db.lancar_bancario(n, e.Lancamento(t.valor, t.descricao, self.categoria_de(t.descricao, t.categoria),
-                                                           t.cartao, t.data))]
+        inicio = self.plano(hoje).inicio
+        auto = [(n, t) for n, t in auto if self._lancar_do_banco(n, t, inicio)]
         self.db.marcar_avisados([n for n, _, _ in novos])
         linhas = []
         if auto:
@@ -249,6 +297,8 @@ class Conciliacao:
                        "já lançados:", ""]
             linhas += [f"• #{gid} {_d(t.data)} · {e.brl(t.valor)} · {t.descricao[:32]}"
                        for gid, (_, t) in zip(self._ids_dos_gastos([n for n, _ in auto]), auto)]
+            if nota := self._nota_virada([t for _, t in auto], inicio):
+                linhas += ["", nota]
             _, s = self.situacao(hoje)
             linhas += ["", self._como_apagar([n for n, _ in auto]), f"Hoje: {e.brl(s.disponivel)}"]
         if andamento:
@@ -304,15 +354,15 @@ class Conciliacao:
             return erro
         if not alvos:
             return "Nada pendente para lançar."
-        alvos = [(n, t) for n, t in alvos
-                 if self.db.lancar_bancario(n, e.Lancamento(t.valor, t.descricao, self.categoria_de(t.descricao, t.categoria),
-                                                            t.cartao, t.data))]
+        inicio = self.plano(hoje).inicio
+        alvos = [(n, t) for n, t in alvos if self._lancar_do_banco(n, t, inicio)]
         if not alvos:  # já tinham sido lançados (ex.: duas mensagens seguidas)
             return "Nada pendente para lançar."
         desfaz = self._como_apagar([n for n, _ in alvos])
         _, s = self.situacao(hoje)
         total = sum(t.valor for _, t in alvos)
-        return (f"✅ {len(alvos)} lançado(s) do banco: {e.brl(total)}\n"
+        nota = self._nota_virada([t for _, t in alvos], inicio)
+        return (f"✅ {len(alvos)} lançado(s) do banco: {e.brl(total)}\n" + (nota + "\n" if nota else "") +
                 f"Hoje: {e.brl(s.disponivel)}" + ("" if s.disponivel >= 0 else " (sai dos próximos dias)")
                 + (f"\n{desfaz}" if desfaz else ""))
 

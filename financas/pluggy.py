@@ -186,11 +186,21 @@ class Pluggy:
         return r.json()
 
     def _chave(self) -> dict:
-        try:
-            r = self.http.post(f"{API}/auth", json={"clientId": self.client_id,
-                                                   "clientSecret": self.client_secret}, timeout=30)
-        except requests.RequestException:
-            raise PluggyErro("não consegui falar com a Pluggy") from None
+        r = None
+        for tentativa in range(3):   # um 5xx passageiro no login não pode derrubar a conciliação do dia
+            try:
+                r = self.http.post(f"{API}/auth", json={"clientId": self.client_id,
+                                                       "clientSecret": self.client_secret}, timeout=30)
+                if r.status_code < 500:
+                    break
+            except requests.RequestException:
+                r = None
+            if tentativa < 2:
+                time.sleep(1 + tentativa)
+        if r is None:
+            raise PluggyErro("não consegui falar com a Pluggy")
+        if r.status_code >= 500:
+            raise PluggyErro(f"a Pluggy está fora do ar ({r.status_code})")
         if r.status_code != 200:
             raise PluggyErro(f"login na Pluggy falhou ({r.status_code}); confira o Client ID e o Client Secret")
         return {"X-API-KEY": r.json()["apiKey"]}

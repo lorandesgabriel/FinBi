@@ -196,7 +196,7 @@ class TestCreditoAdiantado(unittest.TestCase):
         self.say("vr 50 almoço", date(2026, 12, 26))
         self.assertEqual(round(self.fin._saldo_carteira(1, date(2026, 12, 27)), 2), 1650.0)
         self.assertNotIn("até", self.fin._texto_saldo(1, date(2026, 12, 27)))     # dentro do ciclo: divide até 26/01
-        self.assertEqual(round(self.fin._saldo_carteira(1, date(2027, 1, 27)), 2), 1000.0)  # janeiro volta ao normal (VR do config de teste)
+        self.assertEqual(round(self.fin._saldo_carteira(1, date(2027, 1, 27)), 2), 2650.0)  # sobra de 1.650 + crédito de janeiro (1.000)
 
     def test_va_espalhado_nao_conta_o_credito_de_dezembro_duas_vezes(self):
         self.say("/va meses 2", date(2026, 12, 1))                                  # plano até 26/01
@@ -212,7 +212,7 @@ class TestCreditoAdiantado(unittest.TestCase):
         self.acertar("/vr 300", date(2026, 12, 10))                                 # antes de 18/12
         self.assertNotIn("até", self.fin._texto_saldo(1, date(2026, 12, 10)))
         self.say("vr 40 almoço", date(2026, 12, 24))
-        self.assertEqual(round(self.fin._saldo_carteira(1, date(2026, 12, 24)), 2), 960.0)  # crédito de 24/12 normal: 1.000 − 40
+        self.assertEqual(round(self.fin._saldo_carteira(1, date(2026, 12, 24)), 2), 1260.0)  # 300 + crédito normal de 24/12 (1.000) − 40
 
 
 if __name__ == "__main__":

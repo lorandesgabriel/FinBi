@@ -514,7 +514,7 @@ class TestFluxo(unittest.TestCase):
         self.assertIn("R$ 266,28", self.fin._texto_saldo(1, HOJE))
         self.fin.registrar("vr 10 cafe", HOJE)
         self.assertIn("R$ 256,28", self.fin._texto_saldo(1, HOJE))
-        self.assertIn("R$ 1.000,00", self.fin._texto_saldo(1, date(2026, 11, 27)))  # ciclo novo volta ao crédito
+        self.assertIn("R$ 1.256,28", self.fin._texto_saldo(1, date(2026, 11, 27)))  # ciclo novo: a sobra + o crédito
 
     def test_salario_depositado_ajusta_o_livre_do_ciclo(self):
         antes = self.fin.plano(HOJE).livre
@@ -546,10 +546,10 @@ class TestFluxo(unittest.TestCase):
         c_ant = e.ciclo_de(date(2026, 10, 1), 27)
         self.assertEqual(self.fin._renda_do_ciclo(c_ant), 4800.0)   # renda_antes do config de teste
 
-    def test_va_plano_ignora_saldo_acertado_antes_dele(self):
+    def test_va_plano_soma_saldo_acertado_antes_dele(self):
         self.fin.set_carteira(2, ["307,21"], date(2026, 10, 5))   # ciclo anterior, antes do plano
         self.fin.va_meses(["3"], HOJE)
-        self.assertIn("R$ 800,00 (", self.fin._texto_saldo(2, HOJE))
+        self.assertIn("R$ 1.107,21 (", self.fin._texto_saldo(2, HOJE))   # 307,21 + crédito do ciclo
 
     def test_va_espalhado_em_3_meses(self):
         self.fin.va_meses(["3"], HOJE)
@@ -563,8 +563,8 @@ class TestFluxo(unittest.TestCase):
         self.assertIn("R$ 1.800,00", self.fin._texto_saldo(2, HOJE))
         # ciclo seguinte: o saldo informado continua valendo e soma o crédito normal (800)
         self.assertIn("R$ 2.600,00", self.fin._texto_saldo(2, date(2026, 11, 27)))   # 1.800 + crédito de 800
-        # depois do plano, volta ao comportamento antigo
-        self.assertIn("R$ 800,00", self.fin._texto_saldo(2, date(2027, 1, 27)))
+        # depois do plano, a sobra continua no cartão: 1.800 + 3 créditos
+        self.assertIn("R$ 4.200,00", self.fin._texto_saldo(2, date(2027, 1, 27)))
 
     def test_va_usar_limita_o_por_dia_do_ciclo(self):
         self.fin.va_meses(["3"], HOJE)

@@ -18,6 +18,7 @@ Para registrar um gasto, você só manda uma mensagem: `35 bar`, `uber 22,50`, `
 - **Fim de semana** (`/fds`): quanto sobra para sexta, sábado e domingo.
 - **Resumo da semana e do mês** (`/semana`, `/ciclo`), com gastos por categoria.
 - **Vale-refeição e vale-alimentação** em carteiras separadas (`vr 45 almoço`, `va 80 mercado`).
+  Mande `/vr 350` ou `/va 280` com o saldo do app do cartão: daí em diante o que sobra passa para o mês seguinte.
 - **Fundo de imprevistos**: multa, conserto e afins (`multa 130`) saem de um fundo, não do seu dia.
 - **Quem te deve** (`150 bar -50 ana`, `/receber`, `/quitar`).
 - **Pista de segurança** (`/pista`): quantos meses você aguenta sem salário.

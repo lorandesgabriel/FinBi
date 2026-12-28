@@ -94,6 +94,14 @@ def _deploy() -> None:
         print(f"📅 Site válido até {env['SITE_EXPIRA']} ({dias} dias){aviso}")
     gravar_env(env)
 
+    # Só um 404 diz que o banco não existe lá. Tratar uma falha passageira como "não existe" mandaria a cópia
+    # velha daqui por cima dos gastos da nuvem. Confere antes de enviar qualquer coisa.
+    codigo = s.get(f"{api}/files/path{remoto}/financas.db").status_code
+    if codigo not in (200, 404):
+        dica = " Confira o PA_API_TOKEN." if codigo in (401, 403) else " Costuma ser passageiro: espere um pouco e rode de novo."
+        sys.exit(f"Não consegui conferir se os seus gastos já estão na nuvem (código {codigo}). Nada foi enviado.{dica}")
+    banco_existe = codigo == 200
+
     def enviar(caminho_remoto: str, conteudo: bytes) -> None:
         r = s.post(f"{api}/files/path{caminho_remoto}", files={"content": conteudo})
         if r.status_code not in (200, 201):
@@ -105,7 +113,6 @@ def _deploy() -> None:
     env_nuvem = "".join(f"{k}={v}\n" for k, v in env.items() if not k.startswith("PA_"))
     enviar(f"{remoto}/.env", env_nuvem.encode())
 
-    banco_existe = s.get(f"{api}/files/path{remoto}/financas.db").status_code == 200
     if (BASE / "financas.db").exists() and (not banco_existe or "--enviar-banco" in sys.argv):
         print("📤 Enviando banco de dados…")
         enviar(f"{remoto}/financas.db", (BASE / "financas.db").read_bytes())
