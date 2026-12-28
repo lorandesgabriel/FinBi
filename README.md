@@ -150,7 +150,7 @@ um chat, anexe os arquivos `README.md` e `AGENTS.md`. Aí cole:
 
 O `/inicio` vale desde o começo do dia em que você manda, então os gastos **desse mesmo dia** são descontados dele. Exemplo: você
 tinha R$ 1.200, gastou R$ 50 no almoço e só depois mandou `/inicio 1150`. O almoço já saiu dos R$ 1.150; se ele for lançado, à mão ou
-pelo banco, sai de novo.
+pelo banco, sai de novo. O bot avisa quando já descontou gastos lançados hoje.
 
 - O jeito certo: mandar `/inicio 1200`, o valor de antes do almoço, e deixar o almoço ser lançado.
 - Já mandou 1150? Então ignore o almoço quando ele aparecer no `/conciliar` (`/ignorar` e o número dele), ou apague se já foi lançado
@@ -238,7 +238,9 @@ Para baixar uma cópia dos seus dados da nuvem: `.venv\Scripts\python.exe deploy
 - **Ciclo** = de um salário ao outro (dia do pagamento até a véspera do seguinte; se cair no fim de semana, vale a sexta anterior).
 - **Livre do ciclo** = renda − fixos − parcelas − fundo de imprevistos − o que você quer guardar − devolução de estouros antigos.
 - O livre é dividido pelos dias com os **pesos** de cada dia da semana.
-- **Sobrou na semana?** Uma parte (`[carrego] percentual`) segue para a semana seguinte; o resto fica "a alocar" e você decide com `/alocar`.
+- **Sobrou na semana?** Uma parte (`[carrego] percentual`) segue para a semana seguinte; o resto vira **sobra guardada**. Ela
+  aparece no `/hoje`, mas ainda não está no valor do dia. Para usar: `/liberar` (divide até o próximo salário), `/liberar 50` (só uma
+  parte) ou `/liberar semana` (só até domingo). `/alocar` é o nome antigo e continua funcionando.
 - **Estourou o ciclo?** A diferença é devolvida em partes nos próximos ciclos (`[arrocho] ciclos`), sem cheque especial.
 - **Dinheiro extra** (`/renda 800 freela`) fica fora do dia a dia; com `bonus` no fim (`/renda 300 freela bonus`), soma ao ciclo.
 - **Dinheiro para viver** fora do valor do dia (presente, reembolso): `/folga 140`.

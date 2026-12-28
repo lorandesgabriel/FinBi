@@ -176,6 +176,7 @@ class Plano:
     arrocho: float = 0.0      # devolução de ciclos anteriores que fecharam negativos
     imprevisto: float = 0.0   # aporte do ciclo no Fundo de Imprevistos
     extras: dict = field(default_factory=dict)  # dia -> R$ liberados por /alocar (somam à cota do dia)
+    liberado: float = 0.0  # total das liberações que já valem hoje
     renda: float = 0.0        # renda usada neste ciclo (a do config ou o salário que caiu na conta)
 
     def dias(self) -> list[date]:
@@ -281,6 +282,10 @@ def situacao(cfg: Config, plano: Plano, gastos: dict[date, float], hoje: date) -
     inicio_sem = hoje - timedelta(days=hoje.weekday())
     da_semana = [d for d in antes if d >= inicio_sem]
     acumulado = carrego + sum(cota(cfg, plano, d) for d in da_semana) - sum(gastos.get(d, 0.0) for d in da_semana)
+    # Gasto que chegou atrasado encolheu uma sobra já liberada: o que foi liberado a mais sai daqui,
+    # senão a soma dos dias passaria do que resta no ciclo.
+    if (demais := plano.liberado - a_alocar) > 0.01:
+        acumulado -= demais
 
     gasto_ate_ontem = sum(v for d, v in gastos.items() if d < hoje)
     gasto_hoje = gastos.get(hoje, 0.0)

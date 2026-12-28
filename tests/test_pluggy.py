@@ -627,8 +627,8 @@ class TestFluxo(unittest.TestCase):
         self.assertIn("Fechando a semana (02/11 a 08/11)", txt)
         self.assertIn("sobrou", txt)
         self.assertIn("Semana que vem (09/11 a 15/11)", txt)
-        self.assertIn("a alocar", txt)
-        self.assertIn("fica guardada", txt)
+        self.assertIn("Sobra guardada", txt)
+        self.assertIn("Ainda não está no valor do dia", txt)
 
     def test_domingo_estouro_segue_inteiro(self):
         dom = date(2026, 11, 8)

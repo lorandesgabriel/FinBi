@@ -123,7 +123,7 @@ class TestConversa(unittest.TestCase):
         self.say("35 bar")
         self.assertIn("Sobrou argumento", self.say("/desfazer 35"))
         self.assertEqual(self.n_gastos(), 1)                  # nada foi apagado
-        for cmd in ("/hoje agora", "/fgts 16200 oi", "/folga 140 x", "/alocar 50 abc", "/quitar 3 50 x"):
+        for cmd in ("/hoje agora", "/fgts 16200 oi", "/folga 140 x", "/alocar 50 semana x", "/quitar 3 50 x"):
             self.assertIn("Sobrou argumento", self.say(cmd), cmd)
 
     def test_alocar_bate_com_o_valor_de_hoje_e_nao_libera_duas_vezes(self):

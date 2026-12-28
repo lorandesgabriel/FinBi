@@ -29,6 +29,7 @@ COMANDOS = {
     "pista": lambda f, a, h: f.texto_pista(h),
     "carteira": lambda f, a, h: f.texto_carteira(h),
     "alocar": lambda f, a, h: f.alocar(a, h),
+    "liberar": lambda f, a, h: f.alocar(a, h),
     "vr": lambda f, a, h: f.set_carteira(1, a, h),
     "va": lambda f, a, h: f.set_carteira(2, a, h),
     "recat": lambda f, a, h: f.recategorizar(h, a),
@@ -69,7 +70,7 @@ SIM = ("sim", "s", "ok", "confirmo", "👍")
 # Máximo de argumentos de cada comando (None = livre). Passou disso, o bot avisa em vez de ignorar o resto.
 MAX_ARGS = {"ajuda": 0, "hoje": 0, "fds": 0, "ciclo": 0, "semana": 0, "pista": 0, "carteira": 0,
             "recat": 1, "parcelas": 0, "fixos": 0, "desfazer": 0,
-            "conciliar": 0, "real": 0, "stress": 1, "gastos": 1, "salario": 1, "salário": 1, "alocar": 1, "quitar": 2, "reserva": 1, "fgts": 1, "folga": 1,
+            "conciliar": 0, "real": 0, "stress": 1, "gastos": 1, "salario": 1, "salário": 1, "alocar": 2, "liberar": 2, "quitar": 2, "reserva": 1, "fgts": 1, "folga": 1,
             "milhas": 1}
 
 

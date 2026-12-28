@@ -74,16 +74,21 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
                 aporte = min(self.ex.imprevisto_por_ciclo, max(0.0, self.ex.imprevisto_meta - fundo))
             fundo += aporte
             arrocho = e.arrocho_de([r for _, r in resultados], self.ex.arrocho_ciclos)
-            plano = e.montar_plano(cfg, c, bonus=self.db.bonus(c), ajuste=self.db.ajuste(c),
+            plano = e.montar_plano(cfg, c, bonus=self._bonus(c), ajuste=self.db.ajuste(c),
                                    arrocho=arrocho, imprevisto=aporte, renda=self._renda_do_ciclo(c))
             fundo -= self.db.uso_fundo(c)
             if c == atual:
                 plano.extras = self._extras_alocados(plano)
+                plano.liberado = sum(v for d0, v, _ in self._alocacoes(c) if d0 <= hoje)
                 return Historico(plano, fundo, resultados)
             gastos = self.db.gastos_por_dia(c)
             total = sum(v for d, v in gastos.items() if d >= plano.inicio)
             resultados.append((c, plano.livre - total))
             c = e.ciclo_seguinte(c, dp)
+
+    def _bonus(self, c: e.Ciclo) -> float:
+        """Rendas `bonus` do ciclo. As de antes do /inicio já estão no valor informado: não somam de novo."""
+        return max(0.0, self.db.bonus(c) - float(self.db.opcao(f"bonus_no_inicio:{c.inicio.isoformat()}", "0")))
 
     # ---------------------------------------------------------- salário que varia
     def _renda_do_ciclo(self, c: e.Ciclo) -> float:
@@ -139,43 +144,60 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
                 "Descontos como coparticipação mudam o líquido: o bot se adapta a cada mês.")
 
     # ---------------------------------------------------------- /alocar
-    def _alocacoes(self, c: e.Ciclo) -> list[tuple[date, float]]:
-        bruto = self.db.opcao(f"alocado:{c.inicio.isoformat()}", "[]")
-        return [(date.fromisoformat(d), float(v)) for d, v in json.loads(bruto)]
+    def _alocacoes(self, c: e.Ciclo) -> list[tuple[date, float, date]]:
+        """[(vale desde, R$, vale até)]. Liberação de antes do /inicio não conta: o valor informado já é tudo o
+        que a pessoa tem."""
+        bruto = json.loads(self.db.opcao(f"alocado:{c.inicio.isoformat()}", "[]"))
+        ajuste = self.db.ajuste(c)
+        corte = ajuste[0] if ajuste else c.inicio
+        lidas = [(date.fromisoformat(d), float(v), date.fromisoformat(ate[0]) if ate else c.fim) for d, v, *ate in bruto]
+        return [x for x in lidas if x[0] >= corte]
 
     def _extras_alocados(self, plano: e.Plano) -> dict[date, float]:
-        """Cada liberação vira um extra igual em todos os dias do ciclo a partir da data em que foi feita."""
+        """Cada liberação vira um extra igual em todos os dias em que ela vale."""
         extras: dict[date, float] = {}
-        for d0, v in self._alocacoes(plano.ciclo):
-            dias = [d for d in plano.dias() if d >= d0]
+        for d0, v, ate in self._alocacoes(plano.ciclo):
+            dias = [d for d in plano.dias() if d0 <= d <= ate]
             for d in dias:
                 extras[d] = extras.get(d, 0.0) + v / len(dias)
         return extras
 
     def _a_alocar(self, p: e.Plano, s: e.Situacao) -> float:
-        """Sobra de semanas fechadas que ainda não foi liberada para os dias."""
-        return max(0.0, s.a_alocar - sum(v for _, v in self._alocacoes(p.ciclo)))
+        """Sobra guardada: a de semanas fechadas que ainda não foi liberada para os dias."""
+        return max(0.0, s.a_alocar - sum(v for _, v, _ in self._alocacoes(p.ciclo)))
 
     def alocar(self, args: list[str], hoje: date) -> str:
-        """/alocar libera a sobra "a alocar" dividida igualmente pelos dias que faltam do ciclo
-        (a partir de hoje). /alocar 50 libera só R$ 50."""
-        hoje = hoje + timedelta(days=1) if hoje.weekday() == 6 else hoje  # domingo à noite: vale a partir de segunda
+        """/liberar (ou /alocar): põe a sobra guardada no valor do dia, dividida até o próximo salário.
+        /liberar 50: só R$ 50. /liberar semana: só até o domingo desta semana."""
+        uso = ("Uso: `/liberar` (tudo, até o próximo salário), `/liberar 50` (só R$ 50) ou "
+               "`/liberar semana` (só até domingo). Dá para juntar: `/liberar 50 semana`.")
+        semana = "semana" in [a.lower() for a in args]
+        valores = [a for a in args if a.lower() not in ("semana", "r$")]
+        rotulo = "Hoje"
+        if hoje.weekday() == 6:   # domingo à noite: vale a partir de segunda
+            hoje += timedelta(days=1)
+            rotulo = f"Amanhã, {_d(hoje)}"
         p, s = self.situacao(hoje)
         disponivel = self._a_alocar(p, s)
+        v = e.parse_valor(valores[0]) if valores else disponivel
+        if len(valores) > 1 or v is None or (valores and v <= 0):
+            return uso
         if disponivel < 1:
-            return "Não há sobra a alocar agora. Ela aparece depois que uma semana fecha com sobra."
-        v = e.parse_valor(args[0]) if args else disponivel
-        if v is None or v <= 0:
-            return "Uso: `/alocar` (tudo) ou `/alocar 50`."
+            return "Não há sobra guardada agora. Ela aparece quando uma semana fecha com sobra."
         pedido = v
         v = round(min(v, disponivel), 2)
-        nota = f"\n(Você pediu {e.brl(pedido)}, mas só havia {e.brl(disponivel)} a alocar.)" if pedido > disponivel + 0.005 else ""
-        dias = [d for d in p.dias() if d >= hoje]
-        self.db.set_opcao(f"alocado:{p.ciclo.inicio.isoformat()}",
-                          json.dumps([[d.isoformat(), x] for d, x in self._alocacoes(p.ciclo)] + [[hoje.isoformat(), v]]))
+        nota = (f"\n(Você pediu {e.brl(pedido)}, mas só havia {e.brl(disponivel)} de sobra guardada.)"
+                if pedido > disponivel + 0.005 else "")
+        ate = min(hoje + timedelta(days=6 - hoje.weekday()), p.ciclo.fim) if semana else p.ciclo.fim
+        dias = [d for d in p.dias() if hoje <= d <= ate]
+        self.db.set_opcao(f"alocado:{p.ciclo.inicio.isoformat()}", json.dumps(
+            [[d.isoformat(), x, a.isoformat()] for d, x, a in self._alocacoes(p.ciclo)]
+            + [[hoje.isoformat(), v, ate.isoformat()]]))
         _, s2 = self.situacao(hoje)
-        return (f"✅ {e.brl(v)} liberados: +{e.brl(v / len(dias))} por dia nos próximos {len(dias)} dias.\n"
-                f"Hoje: {e.brl(s2.disponivel)}{nota}")
+        quando = f"até {NOMES_DIA[ate.weekday()]} {_d(ate)}" + (", véspera do salário" if ate == p.ciclo.fim else "")
+        por_dia = (f"+{e.brl(v / len(dias))} por dia, {quando} ({len(dias)} dias)" if len(dias) > 1 else
+                   f"tudo num dia só, {quando}")
+        return f"✅ {e.brl(v)} liberados: {por_dia}.\n{rotulo}: {e.brl(s2.disponivel)}{nota}"
 
     def plano(self, hoje: date) -> e.Plano:
         return self.historico(hoje).plano
@@ -267,9 +289,9 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
         if (folga := self._folga()) > 0:
             fora.append(f"🎁 {e.brl(folga)} para viver")
         if (livre_alocar := self._a_alocar(p, s)) >= 1:
-            fora.append(f"💼 {e.brl(livre_alocar)} a alocar")
+            fora.append(f"💼 Sobra guardada: {e.brl(livre_alocar)}, fora do valor do dia. Para usar: /liberar")
         if fora:
-            linhas.append(" · ".join(fora))
+            linhas += fora
 
         if s.restante_ciclo < 0:
             linhas += ["", f"O ciclo passou {e.brl(-s.restante_ciclo)} do previsto. "
@@ -1068,7 +1090,7 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
             if w.inicio == ini:
                 if w.saldo > 0:
                     linhas += ["", f"➡️ Sobra da semana: {e.brl(w.saldo)} · {e.brl(w.carrego)} segue para a próxima "
-                                   f"({self.cfg.carrego:.0%}) · {e.brl(w.alocar)} fica a alocar"]
+                                   f"({self.cfg.carrego:.0%}) · {e.brl(w.alocar)} vira sobra guardada, fora do valor do dia"]
                 elif w.saldo < 0:
                     linhas += ["", f"➡️ A semana fechou {e.brl(-w.saldo)} acima; isso segue para a próxima"]
         if cats_vr := self.db.categorias_com_vr(ini, fim):
@@ -1082,7 +1104,7 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
 
     def texto_domingo(self, hoje: date) -> str:
         """Domingo à noite: fecha a semana (sobra ou estouro), propõe o destino da sobra e mostra a próxima.
-        Só sugere: quem libera a sobra é o /alocar."""
+        Só sugere: quem libera a sobra é o /liberar."""
         seg = hoje + timedelta(days=1)
         p = self.plano(hoje)
         gastos = {d: v for d, v in self.db.gastos_por_dia(p.ciclo).items() if d >= p.inicio}
@@ -1097,7 +1119,7 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
             if w.saldo > 0:
                 linhas.append(f"➡️ Com o que veio das semanas anteriores, a sobra é {e.brl(w.saldo)}: "
                               f"{e.brl(w.carrego)} segue para a semana ({self.cfg.carrego:.0%}) e "
-                              f"{e.brl(w.alocar)} fica a alocar.")
+                              f"{e.brl(w.alocar)} vira sobra guardada, fora do valor do dia.")
             elif w.saldo < 0:
                 linhas.append(f"➡️ O estouro de {e.brl(-w.saldo)} segue inteiro para a semana que vem "
                               f"(~{e.brl(-w.saldo / 7)} a menos por dia).")
@@ -1119,9 +1141,9 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
         if carteiras := self._linha_carteiras(seg, ps.ciclo):
             linhas.append(carteiras)
         if (pend := self._a_alocar(ps, ss)) >= 1:
-            linhas += ["", f"💼 {e.brl(pend)} a alocar: dá +{e.brl(pend / len([d for d in ps.dias() if d >= seg]))}/dia "
-                           "nos dias que faltam do ciclo. "
-                           "Por enquanto, fica guardada."]
+            linhas += ["", f"💼 Sobra guardada: {e.brl(pend)}. Ainda não está no valor do dia.",
+                       f"Para usar: `/liberar` põe +{e.brl(pend / len([d for d in ps.dias() if d >= seg]))} por dia até "
+                       f"{_d(ps.ciclo.fim)}; `/liberar semana` usa tudo até {_d(dias[-1])}."]
         return "\n".join(linhas)
 
     def registrar_semana_silencioso(self, hoje: date) -> str:
@@ -1313,7 +1335,9 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
             return uso
         c = e.ciclo_de(hoje, self.cfg.dia_pagamento)
         if modo == "restante":
-            self.db.set_ajuste(c, hoje, valor)
+            self.db.set_ajuste(c, hoje, valor)   # começa do zero: o que foi liberado ou somado antes já está no valor
+            self.db.set_opcao(f"alocado:{c.inicio.isoformat()}", "[]")
+            self.db.set_opcao(f"bonus_no_inicio:{c.inicio.isoformat()}", str(self.db.bonus(c)))
         else:
             d = max(c.inicio, hoje - timedelta(days=1))
             if d == hoje:
@@ -1322,6 +1346,10 @@ class Financas(Conciliacao, Reembolsos, Recebimentos):
         guarda = self.historico(hoje).plano.imprevisto
         nota = (f"\nDesse dinheiro, {e.brl(guarda)} ficam no fundo de imprevistos (multa, conserto…)."
                 if modo == "restante" and guarda else "")
+        gasto_hoje = self.situacao(hoje)[1].gasto_hoje
+        if modo == "restante" and gasto_hoje > 0:
+            nota += (f"\nO valor conta desde o começo do dia, então já descontei {e.brl(gasto_hoje)} lançados hoje. "
+                     f"Se você já tinha tirado esses gastos da conta, mande `/inicio {e.brl(valor + gasto_hoje)[3:]}`.")
         return f"Pronto! Seu ponto de partida está ajustado.{nota}\n\n" + self.texto_hoje(hoje)
 
     def renda(self, args: list[str], hoje: date) -> str:
@@ -1512,6 +1540,7 @@ AJUDA = """📖 *Tudo o que eu faço*
 /inicio 1200: começar no meio do mês (o que resta até o salário)
 /vr 300 · /va 250: acertar o saldo com o app do cartão
 /renda 800 freela: dinheiro extra (`bonus` no fim soma ao mês)
+/liberar: usa a sobra guardada até o salário (`/liberar semana`: até domingo)
 /folga 140: dinheiro para viver fora do valor do dia
 /corrigir · /apagar: consertar um gasto
 /receber · /quitar: quem te deve

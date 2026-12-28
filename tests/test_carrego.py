@@ -85,7 +85,7 @@ class TestFechamentoSemanal(unittest.TestCase):
 
     def test_hoje_mostra_a_alocar(self):
         self.f.registrar("20 padaria", date(2026, 10, 28))
-        self.assertIn("a alocar", self.f.texto_hoje(date(2026, 11, 2)))
+        self.assertIn("Sobra guardada", self.f.texto_hoje(date(2026, 11, 2)))
 
     def test_semana_registra_uma_vez_e_explica_a_divisao(self):
         seg = date(2026, 11, 2)
